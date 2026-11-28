@@ -68,6 +68,13 @@
 * keep proxied map WebSockets alive with ping/pong health checks
 * persist and publish offline status after failed scheduled query attempts
 
+## [0.11.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.10.0...rw-manager-backend-v0.11.0) (2026-11-28)
+
+
+### Added
+
+* stream authorized live events to server administrators ([9ac2a1d](https://github.com/Devidian/rw-manager-backend/commit/9ac2a1dc3bef777a8ed8c16b5f193fbfed1ae071))
+
 ## [0.10.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.9.3...rw-manager-backend-v0.10.0) (2026-11-27)
 
 
