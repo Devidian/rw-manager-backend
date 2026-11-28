@@ -1,3 +1,4 @@
+import { attachEventsLiveSubscriptions } from './events-live-service.js';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import type { ServerLiveStatusResponse } from '../dto/server-live-status-response.js';
@@ -43,6 +44,7 @@ const SUBSCRIBE_TIMEOUT_MS = 10000;
 export function attachServerStatusLiveService(server: HttpServer): ServerStatusLiveService {
   const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   const subscribers = new Map<WebSocket, SubscriberState>();
+  const eventSubscriptions = attachEventsLiveSubscriptions(webSocketServer);
   const unregisterEndpoint = registerWebSocketEndpoint(server, LIVE_PATH, webSocketServer);
   const stopHeartbeat = startWebSocketHeartbeat(webSocketServer);
 
@@ -50,6 +52,7 @@ export function attachServerStatusLiveService(server: HttpServer): ServerStatusL
     let subscribed = false;
     let authenticated = false;
     let userSteamId: string | undefined;
+    let statusToken: string | undefined;
     let updates = Promise.resolve();
     const subscribeTimeout = setTimeout(
       () => closeWithError(socket, 'subscribe_timeout'),
@@ -58,11 +61,19 @@ export function attachServerStatusLiveService(server: HttpServer): ServerStatusL
 
     socket.on('message', (data) => {
       updates = updates.then(async () => {
+        let candidate: unknown;
+        try { candidate = JSON.parse(data.toString()); } catch { /* Existing parser handles invalid input. */ }
+        if (subscribed && candidate && typeof candidate === 'object' &&
+            ['events.subscribe', 'events.unsubscribe', 'events.watch'].includes(String((candidate as Record<string, unknown>).type))) {
+          eventSubscriptions.handle(socket, candidate as Record<string, unknown>, statusToken);
+          return;
+        }
         const message = parseServerStatusSubscribeMessage(data, subscribed);
         if (!subscribed) {
           const authorization = await authorize(message.token);
           userSteamId = authorization.userSteamId;
           authenticated = authorization.authenticated;
+          statusToken = authenticated ? message.token : undefined;
         }
         const snapshotItems = await Promise.all((await snapshotItemsFor(message.serverIds)).map(async (item) => ({
           ...item,
@@ -143,6 +154,7 @@ export function attachServerStatusLiveService(server: HttpServer): ServerStatusL
     close: () => {
       unregisterEndpoint();
       stopHeartbeat();
+      eventSubscriptions.close();
       unsubscribeUpdates();
       for (const socket of subscribers.keys()) socket.close(1001, 'server_shutdown');
       subscribers.clear();

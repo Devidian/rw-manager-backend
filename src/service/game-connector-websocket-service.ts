@@ -39,10 +39,22 @@ interface ConnectorSession {
   rateWindowStartedAt: number;
   messagesInRateWindow: number;
   lastEventSequence: number;
+  auditWindowStartedAt: number;
+  auditMessagesInRateWindow: number;
 }
 
 export type GameConnectorEventHandler = (serverId: string, event: string, data: unknown) => Promise<void> | void;
 const eventHandlers = new Set<GameConnectorEventHandler>();
+const featureHandlers = new Set<(serverId: string) => void>();
+
+export function registerGameConnectorFeatureHandler(handler: (serverId: string) => void): () => void {
+  featureHandlers.add(handler);
+  return () => featureHandlers.delete(handler);
+}
+
+function notifyFeatureChange(serverId: string): void {
+  for (const handler of featureHandlers) handler(serverId);
+}
 
 export function registerGameConnectorEventHandler(handler: GameConnectorEventHandler): () => void {
   eventHandlers.add(handler);
@@ -73,6 +85,7 @@ export function closeGameConnectorSession(serverId: string): void {
   const session = activeSessions?.get(serverId);
   if (!session) return;
   activeSessions?.delete(serverId);
+  notifyFeatureChange(serverId);
   if (session.socket.readyState === WebSocket.OPEN) session.socket.close(1001, 'server_pruned');
 }
 
@@ -105,7 +118,8 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
           }
           const previous = sessions.get(serverId!);
           if (previous) previous.socket.close(1000, 'replaced');
-          sessions.set(serverId!, { socket, events: [], rateWindowStartedAt: Date.now(), messagesInRateWindow: 0, lastEventSequence: 0 });
+          sessions.set(serverId!, { socket, events: [], rateWindowStartedAt: Date.now(), messagesInRateWindow: 0, lastEventSequence: 0, auditWindowStartedAt: Date.now(), auditMessagesInRateWindow: 0 });
+          notifyFeatureChange(serverId!);
           resetNativePluginAccess(serverId!);
           send(socket, { type: 'connector.authenticated', schemaVersion: 1, serverId });
           socket.on('message', (message) => {
@@ -119,7 +133,9 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
     });
     socket.on('close', () => {
       clearTimeout(timeout);
-      for (const [serverId, session] of sessions) if (session.socket === socket) sessions.delete(serverId);
+      for (const [serverId, session] of sessions) {
+        if (session.socket === socket) { sessions.delete(serverId); notifyFeatureChange(serverId); }
+      }
     });
     socket.on('error', (error) => defaultLogger.debug('Game connector WebSocket error:', error.message));
   });
@@ -129,7 +145,9 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
       unregisterEndpoint();
       stopHeartbeat();
       for (const socket of webSocketServer.clients) socket.close(1001, 'server_shutdown');
+      const serverIds = [...sessions.keys()];
       sessions.clear();
+      for (const serverId of serverIds) notifyFeatureChange(serverId);
       if (activeSessions === sessions) activeSessions = undefined;
       webSocketServer.close();
     },
@@ -201,12 +219,18 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
     const message = parseMessage(data);
     const session = sessions.get(serverId);
     if (!session || session.socket !== socket) throw new ConnectorProtocolError('unauthorized');
-    if (!consumeMessageAllowance(session)) throw new ConnectorProtocolError('rate_limited');
+    if (message.type === 'connector.event' && message.event === 'ozEvent') {
+      if (!consumeAuditAllowance(session)) return;
+    } else if (!consumeMessageAllowance(session)) {
+      throw new ConnectorProtocolError('rate_limited');
+    }
     if (isConnectorFeaturesRequest(message)
         && message.events.length <= 64 && message.events.every((event) => typeof event === 'string' && /^[a-z][A-Za-z0-9]{0,63}$/.test(event))) {
       session.events = [...new Set(message.events)];
+      notifyFeatureChange(serverId);
       send(socket, { type: 'connector.features.accepted', schemaVersion: 1, events: session.events,
         ...(session.events.includes('playerErasure') ? { playerErasure: true } : {}),
+        ...(session.events.includes('ozEvent') ? { ozEventsLive: true } : {}),
       });
       return;
     }
@@ -221,6 +245,16 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
   } catch (error) {
     closeWithError(socket, error instanceof ConnectorProtocolError ? error.code : 'invalid_message');
   }
+}
+
+function consumeAuditAllowance(session: ConnectorSession): boolean {
+  const now = Date.now();
+  if (now - session.auditWindowStartedAt >= 60_000) {
+    session.auditWindowStartedAt = now;
+    session.auditMessagesInRateWindow = 0;
+  }
+  session.auditMessagesInRateWindow += 1;
+  return session.auditMessagesInRateWindow <= MAX_MESSAGES_PER_MINUTE;
 }
 
 function consumeMessageAllowance(session: ConnectorSession): boolean {

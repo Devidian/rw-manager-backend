@@ -1,4 +1,6 @@
 import { RequestHandler, Router } from 'express';
+import { hasActiveGameConnectorFeature } from '../service/game-connector-websocket-service.js';
+import { mayViewEvents } from '../service/events-live-service.js';
 import { AppConfig } from '../utils/app-config.js';
 import { requireAuth } from './require-auth.js';
 import { listServersHandler } from '../handler/list-servers-handler.js';
@@ -59,6 +61,13 @@ storageRouter.get('/server/:id/guest-online-players', getGuestOnlinePlayersHandl
 storageRouter.get('/player/:id/history', requirePlayerProfileAuth, getPlayerServerHistoryHandler);
 storageRouter.post('/server/:id/approve', requireAuth, approveMasterServerHandler);
 storageRouter.post('/server/refresh-query-data', requireAuth, refreshServerQueryDataHandler);
+storageRouter.get('/server/:id/events-capability', requireAuth, async (req, res) => {
+  const token = req.header('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+  const serverId = typeof req.params.id === 'string' ? req.params.id : '';
+  const available = hasActiveGameConnectorFeature(serverId, 'ozEvent') && await mayViewEvents(serverId, token);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ available });
+});
 storageRouter.get('/server/:id/live', requireAuth, getServerLiveStatusHandler);
 storageRouter.get('/server/:id/statistics', getServerStatisticsHandler);
 storageRouter.get('/server/:id/map', getServerMapHandler);

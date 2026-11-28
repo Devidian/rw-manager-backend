@@ -26,7 +26,7 @@ export function mapPublicationProjection(serverId: string) {
     projectPlayerDataWithReads(value, { ...viewer, serverId }, reads);
 }
 
-function adminOf(server: ServerConfig, steamId: string): boolean {
+export function adminOf(server: ServerConfig, steamId: string): boolean {
   if (server.info && typeof server.info === 'object' &&
       (server.info as { contact?: unknown }).contact === steamId) return true;
   const entry = getCachedPluginData(server.id);

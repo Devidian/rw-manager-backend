@@ -380,3 +380,7 @@ The public image endpoint accepts stored server IDs only, rejects redirects and 
 Native `/pluginlist` discovery accepts plain release versions and legacy manifest
 `Version:` lines. Missing versions remain unknown; normal refresh updates cached
 versions without resetting storage.
+
+### OZ Events live delivery
+
+An OZ Tools connector advertises `ozEvent` only when its OZ Events provider enables Manager live events. The backend acknowledges support with `ozEventsLive: true`. Older backends do not send this acknowledgement. The existing authenticated server-status WebSocket accepts `events.watch` to receive live events for all authorized servers. It first sends a complete `events.capabilities` snapshot, followed by `events.capability` updates. The existing `events.subscribe` and `events.unsubscribe` messages remain available for a single server. A subscription requires a valid bearer token with a verified Steam identity and that identity must be an administrator of the selected server. The authenticated connector establishes the originating server. Events are sent only to matching authorized subscriptions, and are not stored, logged, or replayed. Authorization is checked during delivery and periodically while idle. A connector disconnect or disabled feature cancels the subscription. High event volume is limited independently of other connector messages to 120 events per minute, with excess events discarded. Each watcher also discards new events when 16 authorization checks are already in progress.
