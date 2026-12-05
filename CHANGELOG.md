@@ -68,6 +68,18 @@
 * keep proxied map WebSockets alive with ping/pong health checks
 * persist and publish offline status after failed scheduled query attempts
 
+## [0.12.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.11.0...rw-manager-backend-v0.12.0) (2026-12-05)
+
+
+### Added
+
+* add boss configuration and game definitions ([c66099d](https://github.com/Devidian/rw-manager-backend/commit/c66099de647655b1579b91f1f6cec81cd0f9ec20))
+
+
+### Tests
+
+* cover boss configuration failure responses ([17a844d](https://github.com/Devidian/rw-manager-backend/commit/17a844da2eab1787bf5bb79fc846c500c6d3ae5e))
+
 ## [0.11.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.10.0...rw-manager-backend-v0.11.0) (2026-11-28)
 
 
