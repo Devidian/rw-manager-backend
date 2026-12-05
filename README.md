@@ -5,6 +5,12 @@ Each master-list refresh fetches the server's `/info` response with a bounded ti
 Backend API for Rising World server management with TypeScript, Express 5,
 MongoDB storage and plugin-route cache integration.
 
+## Boss configuration and game definitions
+
+Verified administrators may use `GET /api/storage/server/:id/bosses/capability` and `POST /api/storage/server/:id/bosses/request` while the connected server advertises remote configuration. The capability response reports `available` for boss and loot editing and `nameGroups` independently for name group editing. The request body contains `action`, `kind` (`boss`, `loot`, or `names`), and the applicable `id`, `revision`, and `value`. Domain errors are returned in the JSON response. A timeout or disconnect returns `outcome_uncertain` and callers should reload server state before retrying a mutation.
+
+`GET /api/storage/server/:id/definitions/:category` returns `items`, `npcs`, or `clothing` definitions for a verified server administrator. The backend persists global definitions by game version, category, payload format, and content fingerprint. `?refresh=true` retrieves the category again from the game server. Server-scoped definitions are never shared in the global cache. Older connector peers may not support all categories or capabilities.
+
 ## Server Data API
 
 When `ENABLE_DATA=true`, the backend exposes read-only server data including:

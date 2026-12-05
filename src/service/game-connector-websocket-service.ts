@@ -1,5 +1,5 @@
 import { resetNativePluginAccess } from './native-plugin-request-service.js';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import { isIP } from 'node:net';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
@@ -29,7 +29,10 @@ import type {
 } from '../dto/game-connector-message.js';
 
 const CONNECTOR_PATH = '/ws';
-const MAX_MESSAGE_BYTES = 4096;
+const MAX_MESSAGE_BYTES = 1024 * 1024;
+const MAX_CONTROL_BYTES = 4096;
+const MAX_PENDING_REQUESTS = 32;
+const REQUEST_TIMEOUT_MS = 15000;
 const PROVISION_TIMEOUT_MS = 10000;
 const MAX_MESSAGES_PER_MINUTE = 120;
 
@@ -89,16 +92,62 @@ export function closeGameConnectorSession(serverId: string): void {
   if (session.socket.readyState === WebSocket.OPEN) session.socket.close(1001, 'server_pruned');
 }
 
+interface PendingRequest {
+  socket: WebSocket;
+  feature: string;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+const pendingRequests = new Map<string, PendingRequest>();
+
+export class GameConnectorRequestError extends Error {
+  constructor(readonly code: string) { super(code); }
+}
+
+/** A timeout or disconnect can leave a mutation outcome uncertain. */
+export function requestGameConnector(serverId: string, feature: string, data: unknown): Promise<unknown> {
+  const session = activeSessions?.get(serverId);
+  if (!session || session.socket.readyState !== WebSocket.OPEN || !session.events.includes(feature)) {
+    return Promise.reject(new GameConnectorRequestError('unavailable'));
+  }
+  if (pendingRequests.size >= MAX_PENDING_REQUESTS) return Promise.reject(new GameConnectorRequestError('busy'));
+  const requestId = randomUUID();
+  const payload = JSON.stringify({ type: 'connector.request', schemaVersion: 1, requestId, feature, data });
+  if (Buffer.byteLength(payload) > 128 * 1024) return Promise.reject(new GameConnectorRequestError('request_too_large'));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingRequests.delete(requestId);
+      reject(new GameConnectorRequestError('outcome_uncertain'));
+    }, REQUEST_TIMEOUT_MS);
+    pendingRequests.set(requestId, { socket: session.socket, feature, resolve, reject, timer });
+    session.socket.send(payload, (error) => {
+      if (!error) return;
+      const pending = pendingRequests.get(requestId);
+      if (!pending) return;
+      pendingRequests.delete(requestId);
+      clearTimeout(pending.timer);
+      reject(new GameConnectorRequestError('outcome_uncertain'));
+    });
+  });
+}
+
+function rejectSocketRequests(socket: WebSocket): void {
+  for (const [id, pending] of pendingRequests) {
+    if (pending.socket !== socket) continue;
+    pendingRequests.delete(id);
+    clearTimeout(pending.timer);
+    pending.reject(new GameConnectorRequestError('outcome_uncertain'));
+  }
+}
+
 let activeSessions: Map<string, ConnectorSession> | undefined;
 
 export interface GameConnectorWebSocketService {
   close: () => void;
 }
 
-/**
- * Accepts only the first, tokenless provisioning frame. Regular authenticated
- * connector sessions are deliberately added in the following protocol phase.
- */
+/** Accepts provisioning and authenticated game connector sessions. */
 export function attachGameConnectorWebSocketService(server: HttpServer): GameConnectorWebSocketService {
   const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   const unregisterEndpoint = registerWebSocketEndpoint(server, CONNECTOR_PATH, webSocketServer);
@@ -117,7 +166,7 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
             return;
           }
           const previous = sessions.get(serverId!);
-          if (previous) previous.socket.close(1000, 'replaced');
+          if (previous) { rejectSocketRequests(previous.socket); previous.socket.close(1000, 'replaced'); }
           sessions.set(serverId!, { socket, events: [], rateWindowStartedAt: Date.now(), messagesInRateWindow: 0, lastEventSequence: 0, auditWindowStartedAt: Date.now(), auditMessagesInRateWindow: 0 });
           notifyFeatureChange(serverId!);
           resetNativePluginAccess(serverId!);
@@ -133,6 +182,7 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
     });
     socket.on('close', () => {
       clearTimeout(timeout);
+      rejectSocketRequests(socket);
       for (const [serverId, session] of sessions) {
         if (session.socket === socket) { sessions.delete(serverId); notifyFeatureChange(serverId); }
       }
@@ -155,6 +205,7 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
 }
 
 async function handleFirstMessage(request: IncomingMessage, data: RawData): Promise<{ provisioned?: string; serverId?: string }> {
+  if (Buffer.byteLength(rawText(data)) > MAX_CONTROL_BYTES) throw new ConnectorProtocolError('invalid_message');
   const message = parseMessage(data);
   if (isConnectorProvisionRequest(message)
       && Number.isInteger(message.gamePort)
@@ -219,6 +270,20 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
     const message = parseMessage(data);
     const session = sessions.get(serverId);
     if (!session || session.socket !== socket) throw new ConnectorProtocolError('unauthorized');
+    if (message.type === 'connector.response') {
+      if (message.schemaVersion !== 1 || typeof message.requestId !== 'string') throw new ConnectorProtocolError('invalid_message');
+      const pending = pendingRequests.get(message.requestId);
+      // Late responses can arrive after a timeout and must not close a healthy connector.
+      if (!pending || pending.socket !== socket) return;
+      pendingRequests.delete(message.requestId);
+      clearTimeout(pending.timer);
+      if (message.feature !== pending.feature) pending.reject(new GameConnectorRequestError('invalid_response'));
+      else if (typeof message.error === 'string') pending.reject(new GameConnectorRequestError(message.error));
+      else if ('data' in message) pending.resolve(message.data);
+      else pending.reject(new GameConnectorRequestError('invalid_response'));
+      return;
+    }
+    if (Buffer.byteLength(rawText(data)) > MAX_CONTROL_BYTES) throw new ConnectorProtocolError('invalid_message');
     if (message.type === 'connector.event' && message.event === 'ozEvent') {
       if (!consumeAuditAllowance(session)) return;
     } else if (!consumeMessageAllowance(session)) {

@@ -56,6 +56,7 @@ const {
   hasActiveGameConnectorFeature,
   registerGameConnectorEventHandler,
   requestGameConnectorCredentialReset,
+  requestGameConnector,
 } = await import('../src/service/game-connector-websocket-service.js');
 const { encryptGameConnectorCredential } = await import('../src/service/game-connector-credential-service.js');
 
@@ -155,6 +156,37 @@ describe('game connector WebSocket', () => {
     );
     expect(servers[0].connectorCredential).not.toBe(previousCiphertext);
     socket.close();
+  });
+
+  test('correlates requests and reports a disconnected mutation as uncertain', async () => {
+    const provision = await connect(baseUrl);
+    const provisioned = messages(provision, 1);
+    provision.send(JSON.stringify({ type: 'connector.provision', schemaVersion: 1, gamePort: 4255 }));
+    const [{ credential }] = await provisioned;
+    const socket = await connect(baseUrl);
+    const authenticated = messages(socket, 1);
+    socket.send(JSON.stringify({ type: 'connector.authenticate', schemaVersion: 1, credential }));
+    await authenticated;
+    const accepted = messages(socket, 1);
+    socket.send(JSON.stringify({ type: 'connector.features', schemaVersion: 1, events: ['bossConfigurationV1'] }));
+    await accepted;
+    const wire = messages(socket, 1);
+    const reply = requestGameConnector('server-a', 'bossConfigurationV1', { action: 'list' });
+    const [request] = await wire;
+    expect(request).toMatchObject({ type: 'connector.request', feature: 'bossConfigurationV1', data: { action: 'list' } });
+    socket.send(JSON.stringify({ type: 'connector.response', schemaVersion: 1, requestId: request.requestId, feature: 'bossConfigurationV1', data: { revision: 'r1' } }));
+    await expect(reply).resolves.toEqual({ revision: 'r1' });
+    const invalidWire = messages(socket, 1);
+    const invalid = requestGameConnector('server-a', 'bossConfigurationV1', { action: 'get' });
+    const [invalidRequest] = await invalidWire;
+    socket.send(JSON.stringify({ type: 'connector.response', schemaVersion: 1, requestId: invalidRequest.requestId, feature: 'gameDefinitionsV1', data: {} }));
+    await expect(invalid).rejects.toMatchObject({ code: 'invalid_response' });
+    const wire2 = messages(socket, 1);
+    const pending = requestGameConnector('server-a', 'bossConfigurationV1', { action: 'update' });
+    await wire2;
+    socket.close();
+    await expect(pending).rejects.toMatchObject({ code: 'outcome_uncertain' });
+    await expect(requestGameConnector('server-other', 'bossConfigurationV1', {})).rejects.toMatchObject({ code: 'unavailable' });
   });
 
   test('sends a reset command only to the authenticated server session', async () => {

@@ -1,3 +1,4 @@
+import { bossCapabilityHandler, bossRequestHandler, gameDefinitionsHandler } from '../handler/boss-configuration-handler.js';
 import { RequestHandler, Router } from 'express';
 import { hasActiveGameConnectorFeature } from '../service/game-connector-websocket-service.js';
 import { mayViewEvents } from '../service/events-live-service.js';
@@ -68,6 +69,9 @@ storageRouter.get('/server/:id/events-capability', requireAuth, async (req, res)
   res.setHeader('Cache-Control', 'no-store');
   res.json({ available });
 });
+storageRouter.get('/server/:id/bosses/capability', requireAuth, bossCapabilityHandler);
+storageRouter.post('/server/:id/bosses/request', requireAuth, bossRequestHandler);
+storageRouter.get('/server/:id/definitions/:category', requireAuth, gameDefinitionsHandler);
 storageRouter.get('/server/:id/live', requireAuth, getServerLiveStatusHandler);
 storageRouter.get('/server/:id/statistics', getServerStatisticsHandler);
 storageRouter.get('/server/:id/map', getServerMapHandler);

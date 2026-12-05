@@ -15,6 +15,8 @@ Collect game and plugin data, project player privacy and publish live status ove
 - [Master discovery](../../src/service/master-server-list-service.ts) maintains catalog membership. The [independent live refresh](../../src/service/master-only-live-service.ts) updates [ephemeral observations](../../src/service/master-only-cache-service.ts) for the scheduled [global player total](../../src/service/global-player-observation.ts). The public catalog carries expiring character labels and the native query status, count, map name and version. The server WebSocket contract remains scoped to participating servers.
 - [Live integration test](../../tests/server-status-live-integration.test.ts) and [plugin cache test](../../tests/plugin-data-cache-service.test.ts) cover related behavior.
 
+- [Boss configuration routes](../../src/handler/boss-configuration-handler.ts) authorize every request and route name groups through their own capability. [Game definitions](../../src/service/game-definition-cache-service.ts) cache item, NPC and clothing catalogs by exact version, category, format and content fingerprint in MongoDB. [Cache tests](../../tests/game-definition-cache-service.test.ts) cover isolation and refresh.
+
 ## Dependencies
 
 - `rw-plugin-oz-tools/shared-api` — game connector protocol peer. [Connector](../../src/service/game-connector-websocket-service.ts)
