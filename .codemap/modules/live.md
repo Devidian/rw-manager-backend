@@ -16,6 +16,7 @@ Collect game and plugin data, project player privacy and publish live status ove
 - [Live integration test](../../tests/server-status-live-integration.test.ts) and [plugin cache test](../../tests/plugin-data-cache-service.test.ts) cover related behavior.
 
 - [Boss configuration routes](../../src/handler/boss-configuration-handler.ts) authorize every request and route name groups through their own capability. [Game definitions](../../src/service/game-definition-cache-service.ts) cache item, NPC and clothing catalogs by exact version, category, format and content fingerprint in MongoDB. [Cache tests](../../tests/game-definition-cache-service.test.ts) cover isolation and refresh.
+- [Advanced Chat](../../src/service/advanced-chat-service.ts) serves separately authenticated chat and negotiates GameConnector version 1. Its server-scoped history and presence state are volatile.
 
 ## Dependencies
 

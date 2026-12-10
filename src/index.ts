@@ -2,6 +2,7 @@ import express from 'express';
 import { existsSync, readFileSync } from 'node:fs';
 import https from 'node:https';
 import http from 'node:http';
+import { AppConfig } from './utils/app-config.js';
 import { defaultLogger } from './utils/logger.js';
 import api from './router/api-router.js';
 import { startManagerRefreshScheduler } from './service/manager-refresh-scheduler.js';
@@ -9,6 +10,7 @@ import { bootstrapMongoDb, closeMongoDb } from './db/mongodb.js';
 import { getBackendInfo } from './service/backend-info-service.js';
 import { attachMapLiveService } from './service/map-live-service.js';
 import { attachServerStatusLiveService } from './service/server-status-live-service.js';
+import { attachAdvancedChatService } from './service/advanced-chat-service.js';
 import { attachGameConnectorWebSocketService } from './service/game-connector-websocket-service.js';
 import './service/server-live-status-service.js';
 
@@ -55,6 +57,10 @@ const main = async () => {
     : https.createServer(options, app);
   const mapLiveService = attachMapLiveService(server);
   const serverStatusLiveService = attachServerStatusLiveService(server);
+  const advancedChatService = AppConfig.enableAuth ? attachAdvancedChatService(server) : undefined;
+  app.get('/api/data/server/:id/advanced-chat', (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ available: advancedChatService?.available(req.params.id) ?? false });
+  });
   const gameConnectorWebSocketService = attachGameConnectorWebSocketService(server);
   const stopMapLiveService = () => mapLiveService.close();
   process.once('SIGINT', stopMapLiveService);
@@ -63,6 +69,10 @@ const main = async () => {
   const stopGameConnectorWebSocketService = () => gameConnectorWebSocketService.close();
   process.once('SIGINT', stopServerStatusLiveService);
   process.once('SIGTERM', stopServerStatusLiveService);
+  if (advancedChatService) {
+    process.once('SIGINT', advancedChatService.close);
+    process.once('SIGTERM', advancedChatService.close);
+  }
   process.once('SIGINT', stopGameConnectorWebSocketService);
   process.once('SIGTERM', stopGameConnectorWebSocketService);
 
