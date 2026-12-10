@@ -5,7 +5,7 @@ import { getServerConfigHandler } from '../handler/get-server-config-handler.js'
 import { getServerAdminListHandler } from '../handler/get-server-admin-list-handler.js';
 import { getServerNameHandler } from '../handler/get-server-name-handler.js';
 import { listServerPluginsHandler } from '../handler/list-server-plugins-handler.js';
-import { getServerMapHandler } from '../handler/get-server-map-handler.js';
+import { getEmbeddedServerMapHandler, getServerMapHandler } from '../handler/get-server-map-handler.js';
 import { getMapLayerCapabilitiesHandler } from '../handler/get-map-layer-capabilities-handler.js';
 import { getMapClaimsHandler } from '../handler/get-map-claims-handler.js';
 import { getMapPlayersHandler } from '../handler/get-map-players-handler.js';
@@ -33,7 +33,7 @@ dataServerRouter.get('/server/map/layers/player-history', requireAuth, getPlayer
 dataServerRouter.get('/server/map/layers/gps-global-markers', requireAuth, getMapGpsGlobalMarkersHandler);
 dataServerRouter.get('/server/map/layers/:kind', requireAuth, getMapNpcMarketsHandler);
 dataServerRouter.get('/server/:id/plugins', listServerPluginsHandler);
-dataServerRouter.get('/server/:id/map', getServerMapHandler);
+dataServerRouter.get('/server/:id/map', getEmbeddedServerMapHandler);
 dataServerRouter.get('/server/:id/map/layers', getMapLayerCapabilitiesHandler);
 dataServerRouter.get('/server/:id/map/layers/claims', requireAuth, getMapClaimsHandler);
 dataServerRouter.get('/server/:id/map/layers/players', requireAuth, getMapPlayersHandler);

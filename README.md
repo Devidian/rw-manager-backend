@@ -32,6 +32,9 @@ that server's renderer directory, for example
 `MAP_TILE_ROOT/<MAP_SERVER_ID>/metadata.json` remains a compatibility fallback.
 Renderer metadata may additionally expose `satelliteTileUrl`; the map response
 passes it through only after validating the server-specific satellite path.
+Guests can request this field with `GET /api/data/server/:id/map?allowSat=1`.
+Other map metadata routes require a valid session to return the satellite URL,
+and protected map layer endpoints require their usual authorization.
 
 `GET /api/storage/player/:id/history` reads durable `knownPlayers` records
 for servers visible in the normal public list. Admin Utils player snapshots
