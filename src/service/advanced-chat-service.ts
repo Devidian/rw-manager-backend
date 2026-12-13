@@ -29,6 +29,7 @@ interface Message extends Identity {
   timestamp: string;
   content: string;
   origin: 'game' | 'web';
+  originIndicator?: string;
 }
 
 interface Grant { player: Identity; canSend: boolean }
@@ -91,7 +92,9 @@ export function parseAdvancedChatMessage(value: unknown, origin: Message['origin
   if (!data || !player || typeof data.id !== 'string' || !UUID.test(data.id) ||
       typeof data.timestamp !== 'string' || data.timestamp.length > 35 || !Number.isFinite(Date.parse(data.timestamp)) ||
       !validContent(data.content) || data.origin !== origin) return undefined;
-  return { ...player, id: data.id, timestamp: data.timestamp, content: data.content, origin };
+  const indicator = typeof data.originIndicator === 'string' && data.originIndicator.length <= 64 &&
+    !/[\p{Cc}\p{Zl}\p{Zp}<>]/u.test(data.originIndicator) ? { originIndicator: data.originIndicator } : {};
+  return { ...player, ...indicator, id: data.id, timestamp: data.timestamp, content: data.content, origin };
 }
 
 export function appendAdvancedChatMessage(history: Message[], message: Message): boolean {
