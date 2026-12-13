@@ -68,6 +68,18 @@
 * keep proxied map WebSockets alive with ping/pong health checks
 * persist and publish offline status after failed scheduled query attempts
 
+## [0.14.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.13.0...rw-manager-backend-v0.14.0) (2026-12-13)
+
+
+### Added
+
+* support optional Advanced Chat origin indicators ([445ae1d](https://github.com/Devidian/rw-manager-backend/commit/445ae1d7dcea41812593284995975764963b1bb9))
+
+
+### Tests
+
+* retain all upstream chat authorization and failure cases ([35bacdf](https://github.com/Devidian/rw-manager-backend/commit/35bacdf42a419e86562de15dae600fad23d02e5b))
+
 ## [0.13.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.12.1...rw-manager-backend-v0.13.0) (2026-12-10)
 
 
