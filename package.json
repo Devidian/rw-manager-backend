@@ -1,6 +1,6 @@
 {
   "name": "rw-manager-backend",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "type": "module",
   "packageManager": "yarn@4.16.0",
   "engines": {
