@@ -68,6 +68,13 @@
 * keep proxied map WebSockets alive with ping/pong health checks
 * persist and publish offline status after failed scheduled query attempts
 
+## [0.14.1](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.14.0...rw-manager-backend-v0.14.1) (2026-12-18)
+
+
+### Fixed
+
+* patch MongoDB, Handlebars, tar, cross-spawn and proxy-addr security advisories ([8e56365](https://github.com/Devidian/rw-manager-backend/commit/8e563653f593b68ba6154fcd9e6b0a4070cd5af8))
+
 ## [0.14.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.13.0...rw-manager-backend-v0.14.0) (2026-12-13)
 
 
