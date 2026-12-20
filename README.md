@@ -69,6 +69,19 @@ MAP_SERVER_ID=server-f8e7fa9ca73fd4b4943db61a
 MAP_RECENT_PLAYER_DAYS=7
 ```
 
+### Public server gallery
+
+`GET /api/data/server/:id/gallery?offset=0&limit=24` returns `available`,
+`mapLayerAvailable`, `items`, and `nextOffset`. The limit range is 1–100.
+Each item includes its ID, title, description, capture timestamp in Unix
+milliseconds, world coordinates, and Manager-relative image and thumbnail URLs.
+
+`GET /api/data/server/:id/gallery/:imageId/:variant` accepts `main` or
+`thumbnail`. Both routes work for guests on public paired servers. Every
+request reaches the secured game plugin route without reusing stored responses.
+The plugin decides current publication eligibility. Manager returns 404 for
+missing or unavailable images and serves no stale image data.
+
 ## Storage Server List
 
 When `ENABLE_STORAGE=true`, the backend refreshes the public Rising World
