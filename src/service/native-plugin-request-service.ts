@@ -5,10 +5,10 @@ import { gameConnectorAuthorizationHeader } from './game-connector-credential-se
 import { resetServerConnectorCredential } from '../db/manager-store.js';
 import { requestGameConnectorCredentialReset } from './game-connector-websocket-service.js';
 
-type Result = { ok: true; data: unknown } | { ok: false; error: string };
+type Result<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
 interface Failure { credential?: string; until: number; attempts: number }
 const failures = new Map<string, Failure>();
-const requests = new Map<string, Promise<Result>>();
+const requests = new Map<string, Promise<Result<unknown>>>();
 
 export type NativePluginAccessState = 'available' | 'noAccess' | 'unavailable';
 
@@ -23,6 +23,20 @@ export function resetNativePluginAccess(serverId: string): void {
 }
 
 export async function fetchNativePluginJson(server: ServerConfig, url: string): Promise<Result> {
+  return fetchNativePluginResponse(server, url, (response) => response.json());
+}
+
+interface ProtectedResponseOptions {
+  requireAuthorization?: boolean;
+  missingExpected?: boolean;
+}
+
+export async function fetchNativePluginResponse<T>(
+  server: ServerConfig,
+  url: string,
+  read: (response: Response) => Promise<T>,
+  options: ProtectedResponseOptions = {},
+): Promise<Result<T>> {
   // One initial request discovers access failure before sibling routes fan out.
   const pending = requests.get(server.id);
   if (pending) await pending;
@@ -30,21 +44,29 @@ export async function fetchNativePluginJson(server: ServerConfig, url: string): 
   if (failure && failure.credential === server.connectorCredential && failure.until > Date.now()) {
     return { ok: false, error: 'NATIVE_ACCESS_BACKOFF' };
   }
-  const request = fetchRoute(server, url);
+  const request = fetchRoute(server, url, read, options);
   requests.set(server.id, request);
   try { return await request; }
   finally { if (requests.get(server.id) === request) requests.delete(server.id); }
 }
 
-async function fetchRoute(server: ServerConfig, url: string): Promise<Result> {
+async function fetchRoute<T>(
+  server: ServerConfig,
+  url: string,
+  read: (response: Response) => Promise<T>,
+  options: ProtectedResponseOptions,
+): Promise<Result<T>> {
   const context = { serverId: server.id, serverName: server.name ?? server.label,
     host: new URL(url).host, routePath: new URL(url).pathname };
   try {
     const authorization = gameConnectorAuthorizationHeader(server);
+    if (options.requireAuthorization && !authorization) return { ok: false, error: 'NATIVE_ACCESS_UNPAIRED' };
     const response = await fetch(url, {
+      ...(options.requireAuthorization ? { redirect: 'error' } : {}),
       signal: AbortSignal.timeout(AppConfig.liveQueryProxyTimeoutMs),
       headers: authorization ? { Authorization: authorization } : undefined,
     });
+    if (!response.ok) await response.body?.cancel();
     if (response.status === 401) {
       const recoveryRequested = authorization && requestGameConnectorCredentialReset(server.id)
         && await resetServerConnectorCredential(server.id, server.connectorCredential!);
@@ -59,10 +81,12 @@ async function fetchRoute(server: ServerConfig, url: string): Promise<Result> {
       return { ok: false, error: 'HTTP 401' };
     }
     if (!response.ok) {
-      defaultLogger.warn('Native plugin route refresh failed:', { ...context, status: response.status });
+      if (response.status !== 404 || !options.missingExpected) {
+        defaultLogger.warn('Native plugin route refresh failed:', { ...context, status: response.status });
+      }
       return { ok: false, error: `HTTP ${response.status}` };
     }
-    const data: unknown = await response.json();
+    const data = await read(response);
     failures.delete(server.id);
     return { ok: true, data };
   } catch (error) {

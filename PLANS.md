@@ -1,5 +1,7 @@
 # PLANS.md
 
+- [x] Verify paired guest access and withdrawal of image approval for [OZ Server Gallery](docs/active/server-gallery.md).
+
 - [ ] Complete cross-repository runtime acceptance for [boss configuration and shared definitions](docs/active/boss-configuration.md).
 
 - [x] Add transient master-list observations and anonymous global player activity history.

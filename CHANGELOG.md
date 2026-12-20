@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Serve approved OZ Server Gallery pages and images to guests through a live, secured proxy.
+
 - Show live status, counts, and public character names for discovered servers and collect separate anonymous hourly player statistics.
 
 - Isolate public Steam ID masking from HTTP middleware so live projection can load it directly.
