@@ -9,7 +9,7 @@ jest.unstable_mockModule('../src/service/game-connector-websocket-service.js', (
 jest.unstable_mockModule('../src/service/game-connector-credential-service.js', () => ({
   gameConnectorAuthorizationHeader: (entry: { connectorCredential?: string }) => entry.connectorCredential ? 'Bearer test' : undefined,
 }));
-const { fetchNativePluginJson, resetNativePluginAccess } = await import('../src/service/native-plugin-request-service.js');
+const { fetchNativePluginJson, fetchNativePluginResponse, resetNativePluginAccess } = await import('../src/service/native-plugin-request-service.js');
 const server = { id: 'access-test', label: 'Example', queryUrl: 'https://game.example', public: true, createdAt: new Date() } as ServerConfig;
 const originalFetch = global.fetch;
 const route = 'https://game.example/plugins/example/info';
@@ -68,4 +68,19 @@ test('backoff probes after five minutes and doubles on continued rejection', asy
   now += 300000;
   await fetchNativePluginJson(server, route);
   expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test('a queued sample can expire without cancelling its predecessor or starting a late request', async () => {
+  let complete!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { complete = resolve; });
+  const fetch = jest.fn<typeof global.fetch>().mockReturnValueOnce(pending);
+  global.fetch = fetch;
+  const first = fetchNativePluginJson(server, route);
+  const controller = new AbortController();
+  const second = fetchNativePluginResponse(server, route, response => response.json(), { signal: controller.signal });
+  controller.abort();
+  expect(await second).toEqual({ ok: false, error: 'NATIVE_QUEUE_TIMEOUT' });
+  complete(Response.json({ ok: true }));
+  expect(await first).toEqual({ ok: true, data: { ok: true } });
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

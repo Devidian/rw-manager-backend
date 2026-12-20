@@ -6,7 +6,7 @@ import { projectPlayerData } from './player-projection-service.js';
 export { maskPublicSteamIds } from '../utils/mask-public-steam-ids.js';
 
 export const maskGuestSteamIds: RequestHandler = async (req, res, next) => {
-  if (req.method !== 'GET') return next();
+  if (req.method !== 'GET' && !(req.method === 'POST' && /^\/gallery\/random\/?$/i.test(req.path))) return next();
   try {
     const user = AppConfig.enableAuth
       ? await getUserFromBearerToken(req.header('authorization'))

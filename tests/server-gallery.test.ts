@@ -5,7 +5,11 @@ import type { ServerConfig } from '../src/interfaces/server-config.js';
 const findServerById = jest.fn<(id: string) => Promise<ServerConfig | undefined>>();
 const fetchMock = jest.fn<typeof fetch>();
 const nativeFetch = global.fetch;
+const getCachedPluginData = jest.fn<(id: string) => { plugins: { name: string; valid: boolean }[] } | undefined>();
+jest.unstable_mockModule('../src/service/plugin-data-cache-service.js', () => ({ getCachedPluginData }));
+const listServers = jest.fn<() => Promise<ServerConfig[]>>();
 jest.unstable_mockModule('../src/db/manager-store.js', () => ({
+  listServers,
   findServerById, resetServerConnectorCredential: jest.fn(),
 }));
 jest.unstable_mockModule('../src/service/game-connector-websocket-service.js', () => ({
@@ -16,7 +20,7 @@ jest.unstable_mockModule('../src/service/game-connector-credential-service.js', 
     server.connectorCredential ? 'Bearer dev-secret' : undefined,
 }));
 
-const { getServerGalleryHandler, getServerGalleryImageHandler } = await import('../src/handler/get-server-gallery-handler.js');
+const { randomGalleryHandler, getServerGalleryHandler, getServerGalleryImageHandler } = await import('../src/handler/get-server-gallery-handler.js');
 const server: ServerConfig = {
   id: 'testing', label: 'Gallery test', queryUrl: 'https://query.example/world', createdAt: new Date(),
   connectorCredential: 'test-credential', public: true,
@@ -38,7 +42,9 @@ function res() {
 }
 
 beforeEach(() => {
+  listServers.mockReset().mockResolvedValue([server, { ...server, id: 'broken' }, { ...server, public: false }, { ...server, blocked: true }]);
   findServerById.mockReset().mockResolvedValue(server);
+  getCachedPluginData.mockReset();
   fetchMock.mockReset();
   global.fetch = fetchMock;
 });
@@ -118,4 +124,64 @@ test.each([
   await getServerGalleryImageHandler(req({ imageId, variant: 'thumbnail' }), response);
   expect(recorder.status).toHaveBeenCalledWith(404);
   expect(recorder.end).toHaveBeenCalledWith();
+});
+
+test('samples once per paired public server and isolates a broken peer', async () => {
+  findServerById.mockImplementation(async id => ({ ...server, id }));
+  fetchMock.mockResolvedValueOnce(Response.json(page)).mockRejectedValueOnce(new Error('offline'));
+  const { recorder, response } = res();
+  await randomGalleryHandler(Object.assign(req(), { body: { previous: [{ serverId: server.id, imageId }] } }), response);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(String(fetchMock.mock.calls[0][0])).toContain('random=1&previous=' + imageId);
+  expect(recorder.json).toHaveBeenCalledWith({ items: [
+    { serverId: server.id, serverName: server.label, mapLayerAvailable: true, image: expect.objectContaining({ id: imageId }) },
+  ] });
+});
+
+test('legacy paginated peers still rotate when the previous image is first', async () => {
+  const other = { ...metadata, id: '95dd00ef-73e1-46bd-9985-82dba5397c16' };
+  findServerById.mockImplementation(async id => id === server.id ? server : undefined);
+  fetchMock.mockResolvedValueOnce(Response.json({ ...page, nextOffset: 1 }))
+    .mockResolvedValueOnce(Response.json({ ...page, items: [other] }));
+  const { recorder, response } = res();
+  await randomGalleryHandler(Object.assign(req(), { body: { previous: [{ serverId: server.id, imageId }] } }), response);
+  expect(recorder.json).toHaveBeenCalledWith({ items: [expect.objectContaining({ image: expect.objectContaining({ id: other.id }) })] });
+});
+
+test('uses fresh inventory to exclude non-gallery peers without caching publication decisions', async () => {
+  listServers.mockResolvedValue([server, { ...server, id: 'tools-only' }]);
+  getCachedPluginData.mockImplementation(id => ({
+    plugins: [{ name: id === server.id ? 'OZ - Server Gallery' : 'OZ - Tools', valid: true }],
+  }));
+  findServerById.mockImplementation(async id => ({ ...server, id }));
+  fetchMock.mockResolvedValueOnce(Response.json(page)).mockResolvedValueOnce(Response.json({ ...page, items: [] }));
+  const { recorder, response } = res();
+  const request = Object.assign(req(), { body: { previous: [] } });
+  await randomGalleryHandler(request, response);
+  await randomGalleryHandler(request, response);
+  expect(findServerById.mock.calls).toEqual([[server.id], [server.id]]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(recorder.json).toHaveBeenLastCalledWith({ items: [] });
+});
+
+test('cold cache probes time out, skip retries for a minute and recover', async () => {
+  const id = 'slow-peer';
+  listServers.mockResolvedValue([{ ...server, id }]);
+  findServerById.mockResolvedValue({ ...server, id });
+  fetchMock.mockImplementationOnce(async (_, options) => new Promise<Response>((_, reject) => {
+    options!.signal!.addEventListener('abort', () => reject(new Error('timeout')), { once: true });
+  })).mockResolvedValueOnce(Response.json(page));
+  const { recorder, response } = res();
+  const request = Object.assign(req(), { body: { previous: [] } });
+  await randomGalleryHandler(request, response);
+  await randomGalleryHandler(request, response);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+  try {
+    await randomGalleryHandler(request, response);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(recorder.json).toHaveBeenLastCalledWith({ items: [expect.objectContaining({ serverId: id })] });
+  } finally {
+    clock.mockRestore();
+  }
 });

@@ -29,6 +29,8 @@ export async function fetchNativePluginJson(server: ServerConfig, url: string): 
 interface ProtectedResponseOptions {
   requireAuthorization?: boolean;
   missingExpected?: boolean;
+  /** Optional caller deadline including any wait for an earlier request. */
+  signal?: AbortSignal;
 }
 
 export async function fetchNativePluginResponse<T>(
@@ -39,7 +41,14 @@ export async function fetchNativePluginResponse<T>(
 ): Promise<Result<T>> {
   // One initial request discovers access failure before sibling routes fan out.
   const pending = requests.get(server.id);
-  if (pending) await pending;
+  const { signal } = options;
+  if (signal?.aborted) return { ok: false, error: 'NATIVE_QUEUE_TIMEOUT' };
+  if (pending && signal) {
+    await Promise.race([pending, new Promise<void>(resolve => {
+      signal.addEventListener('abort', () => resolve(), { once: true });
+    })]);
+    if (signal.aborted) return { ok: false, error: 'NATIVE_QUEUE_TIMEOUT' };
+  } else if (pending) await pending;
   const failure = failures.get(server.id);
   if (failure && failure.credential === server.connectorCredential && failure.until > Date.now()) {
     return { ok: false, error: 'NATIVE_ACCESS_BACKOFF' };
@@ -63,7 +72,7 @@ async function fetchRoute<T>(
     if (options.requireAuthorization && !authorization) return { ok: false, error: 'NATIVE_ACCESS_UNPAIRED' };
     const response = await fetch(url, {
       ...(options.requireAuthorization ? { redirect: 'error' } : {}),
-      signal: AbortSignal.timeout(AppConfig.liveQueryProxyTimeoutMs),
+      signal: options.signal ?? AbortSignal.timeout(AppConfig.liveQueryProxyTimeoutMs),
       headers: authorization ? { Authorization: authorization } : undefined,
     });
     if (!response.ok) await response.body?.cancel();

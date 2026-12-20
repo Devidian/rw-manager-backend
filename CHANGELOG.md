@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Sample one approved image per public gallery with optional previous-image exclusion.
+- Skip servers without Gallery in the current plugin inventory and limit slow sample requests to one second with a one-minute retry delay.
 - Serve approved OZ Server Gallery pages and images to guests through a live, secured proxy.
 
 - Show live status, counts, and public character names for discovered servers and collect separate anonymous hourly player statistics.

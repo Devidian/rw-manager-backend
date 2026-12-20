@@ -17,11 +17,12 @@ import { getMapGlobalMarketplaceOffersHandler } from '../handler/get-map-global-
 import { getPlayerMapHistoryHandler } from '../handler/get-player-map-history-handler.js';
 import { getMapNpcMarketsHandler } from '../handler/get-map-npc-markets-handler.js';
 
-import { getServerGalleryHandler, getServerGalleryImageHandler } from '../handler/get-server-gallery-handler.js';
+import { randomGalleryHandler, getServerGalleryHandler, getServerGalleryImageHandler } from '../handler/get-server-gallery-handler.js';
 
 const dataServerRouter = Router();
 
 dataServerRouter.get('/server/:id/header', getServerHeaderHandler);
+dataServerRouter.post('/gallery/random', randomGalleryHandler);
 dataServerRouter.get('/server/:id/gallery', getServerGalleryHandler);
 dataServerRouter.get('/server/:id/gallery/:imageId/:variant', getServerGalleryImageHandler);
 

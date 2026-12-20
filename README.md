@@ -71,6 +71,8 @@ MAP_RECENT_PLAYER_DAYS=7
 
 ### Public server gallery
 
+`POST /api/data/gallery/random` accepts `{"previous":[{"serverId":"…","imageId":"…"}]}` (empty array on first load). It returns `items` with `serverId`, `serverName`, `image` and `mapLayerAvailable` for paired, public, unblocked galleries. Six workers request one random row per updated plugin. A fresh plugin inventory excludes servers without Gallery. Unknown inventories are probed live. Each sample request has a one-second deadline including queue time. Failed upstream requests pause sampling for that server for 60 seconds. A successful direct gallery page clears the pause. Direct pages and JPEGs retain the standard timeout. Legacy paginated plugins use logarithmic single-row probes. Unavailable peers are omitted and the 20-second sampling budget returns completed results. No gallery state is stored.
+
 `GET /api/data/server/:id/gallery?offset=0&limit=24` returns `available`,
 `mapLayerAvailable`, `items`, and `nextOffset`. The limit range is 1–100.
 Each item includes its ID, title, description, capture timestamp in Unix

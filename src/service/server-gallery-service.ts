@@ -1,10 +1,16 @@
-import { findServerById } from '../db/manager-store.js';
-import type { GalleryImageMetadata, ServerGalleryResponse } from '../dto/server-gallery-response.js';
+import { findServerById, listServers } from '../db/manager-store.js';
+import type { GalleryImage, GalleryImageMetadata, ServerGalleryResponse } from '../dto/server-gallery-response.js';
 import type { ServerConfig } from '../interfaces/server-config.js';
 import { readBoundedResponseBody } from '../utils/bounded-response-body.js';
 import { fetchNativePluginResponse } from './native-plugin-request-service.js';
+import { getCachedPluginData } from './plugin-data-cache-service.js';
+import { hasNativePluginRoute } from './native-plugin-list.js';
 
-const GALLERY_ROUTE = 'plugins/oz---server-gallery/gallery';
+const GALLERY_PLUGIN = 'oz---server-gallery';
+const GALLERY_ROUTE = `plugins/${GALLERY_PLUGIN}/gallery`;
+const SAMPLE_TIMEOUT_MS = 1_000;
+const RETRY_DELAY_MS = 60_000;
+const retryAfter = new Map<string, number>();
 const GALLERY_WIRE_VERSION = 1;
 const MAX_PAGE_BYTES = 1024 * 1024;
 const MAX_IMAGE_BYTES = { main: 16 * 1024 * 1024, thumbnail: 2 * 1024 * 1024 };
@@ -41,6 +47,7 @@ async function requestGallery<T>(
   route: string,
   query: Record<string, string>,
   read: (response: Response) => Promise<T>,
+  sampling = false,
 ): Promise<T | undefined> {
   if (inFlight >= MAX_IN_FLIGHT) return undefined;
   inFlight++;
@@ -49,7 +56,12 @@ async function requestGallery<T>(
     if (!server?.public || server.blocked) return undefined;
     const url = pluginUrl(server, route, query);
     if (!url) return undefined;
-    const response = await fetchNativePluginResponse(server, url, read, protectedOptions);
+    const signal = sampling ? AbortSignal.timeout(SAMPLE_TIMEOUT_MS) : undefined;
+    const response = await fetchNativePluginResponse(server, url, read, { ...protectedOptions, signal });
+    if (response.ok && route === GALLERY_ROUTE) retryAfter.delete(serverId);
+    if (sampling && !response.ok && !response.error.startsWith('NATIVE_')) {
+      retryAfter.set(serverId, Date.now() + RETRY_DELAY_MS);
+    }
     return response.ok ? response.data : undefined;
   } finally {
     inFlight--;
@@ -69,8 +81,12 @@ function parseMetadata(item: unknown): GalleryImageMetadata | undefined {
 }
 
 export async function getServerGallery(serverId: string, offset: number, limit: number): Promise<ServerGalleryResponse> {
-  const page = await requestGallery(serverId, GALLERY_ROUTE, { offset: String(offset), limit: String(limit) },
-    async (response): Promise<unknown> => JSON.parse((await readBoundedResponseBody(response, MAX_PAGE_BYTES)).toString()));
+  return readPage(serverId, offset, limit, {});
+}
+
+async function readPage(serverId: string, offset: number, limit: number, options: Record<string, string>, sampling = false): Promise<ServerGalleryResponse> {
+  const page = await requestGallery(serverId, GALLERY_ROUTE, { offset: String(offset), limit: String(limit), ...options },
+    async (response): Promise<unknown> => JSON.parse((await readBoundedResponseBody(response, MAX_PAGE_BYTES)).toString()), sampling);
   if (!page || typeof page !== 'object') return unavailable;
 
   const { version, available, mapLayerAvailable, items, nextOffset } = page as Record<string, unknown>;
@@ -106,4 +122,76 @@ export async function getServerGalleryImage(
       || body.at(-2) !== 0xff || body.at(-1) !== 0xd9) throw new Error('GALLERY_IMAGE_INVALID');
     return body;
   });
+}
+
+async function pickImage(serverId: string, signal: AbortSignal, previous?: string) {
+  const first = await readPage(serverId, 0, 1, previous ? { random: '1', previous } : { random: '1' }, true);
+  const image = first.nextOffset === null ? first.items[0] : await legacyImage(serverId, first.items[0], signal, previous);
+  return image && { image, mapLayerAvailable: first.mapLayerAvailable };
+}
+
+// Older plugins ignore random and return a paginated first row. Probe single
+// offsets to locate the last row without transferring the full gallery.
+async function legacyImage(serverId: string, first: GalleryImage, signal: AbortSignal, previous?: string) {
+  const probeAt = (offset: number) => readPage(serverId, offset, 1, {}, true);
+  const rows = new Map([[0, first]]);
+  let low = 0;
+  let high = 1;
+  while (!signal.aborted) {
+    const probe = await probeAt(high);
+    if (!probe.available) return;
+    if (!probe.items.length) break;
+    rows.set(high, probe.items[0]);
+    low = high;
+    if (probe.nextOffset === null) break;
+    high *= 2;
+    if (high > 2_147_483_646) return;
+  }
+  while (!signal.aborted && high - low > 1) {
+    const mid = Math.floor((high + low) / 2);
+    const probe = await probeAt(mid);
+    if (!probe.available) return;
+    if (!probe.items.length) high = mid;
+    else {
+      rows.set(mid, probe.items[0]);
+      low = mid;
+    }
+  }
+  if (signal.aborted) return;
+  const at = async (index: number) => rows.get(index) ?? (await probeAt(index)).items[0];
+  const index = Math.floor(Math.random() * (low + 1));
+  const image = await at(index);
+  if (image?.id !== previous || !low) return image;
+  return at((index + 1 + Math.floor(Math.random() * low)) % (low + 1));
+}
+
+export async function randomGallery(previous: Map<string, string>) {
+  const signal = AbortSignal.timeout(20_000);
+  const now = Date.now();
+  for (const [id, until] of retryAfter) if (until <= now) retryAfter.delete(id);
+  const servers = (await listServers()).filter(server => {
+    if (!server.public || server.blocked || !server.connectorCredential || retryAfter.has(server.id)) return false;
+    // A cold or expired inventory is unknown. Never trigger a full plugin refresh here.
+    const cached = getCachedPluginData(server.id);
+    return !cached || hasNativePluginRoute(cached.plugins, GALLERY_PLUGIN);
+  });
+  let cursor = 0;
+  const items = new Map<string, { serverId: string; serverName: string; image: GalleryImage; mapLayerAvailable: boolean }>();
+  async function worker() {
+    while (!signal.aborted && cursor < servers.length) {
+      const server = servers[cursor++];
+      const sample = await pickImage(server.id, signal, previous.get(server.id)).catch(() => undefined);
+      if (!sample || signal.aborted) continue;
+      const name = (server.data as { name?: unknown } | undefined)?.name;
+      const serverName = typeof name === 'string' && name.trim() ? name : server.name || server.label || server.id;
+      items.set(server.id, { serverId: server.id, serverName, ...sample });
+    }
+  }
+  // Return completed results even when a native request stalls.
+  const workers = Promise.all(Array.from({ length: Math.min(6, servers.length) }, worker));
+  await Promise.race([workers, new Promise<void>(resolve => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener('abort', () => resolve(), { once: true });
+  })]);
+  return servers.flatMap(server => items.get(server.id) ?? []);
 }

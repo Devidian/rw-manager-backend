@@ -1,5 +1,7 @@
 # PLANS.md
 
+- [x] Add public cross-server gallery sampling and legacy pagination compatibility.
+- [x] Bound sample latency and skip known non-gallery servers without caching public image metadata.
 - [x] Verify paired guest access and withdrawal of image approval for [OZ Server Gallery](docs/active/server-gallery.md).
 
 - [ ] Complete cross-repository runtime acceptance for [boss configuration and shared definitions](docs/active/boss-configuration.md).

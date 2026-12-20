@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { getServerGallery, getServerGalleryImage, isGalleryImageId } from '../service/server-gallery-service.js';
+import { randomGallery, getServerGallery, getServerGalleryImage, isGalleryImageId } from '../service/server-gallery-service.js';
 import { serverIdFromRequest } from './server-route-context.js';
 
 function parseInteger(value: unknown, fallback: number, min: number, max: number): number | undefined {
@@ -40,5 +40,22 @@ export async function getServerGalleryImageHandler(req: Request, res: Response) 
     return res.end(image);
   } catch {
     return res.status(503).end();
+  }
+}
+
+export async function randomGalleryHandler(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'no-store');
+  const previous = new Map<string, string>();
+  if (!Array.isArray(req.body?.previous)) return res.status(400).json({ error: 'invalid gallery request' });
+  for (const entry of req.body.previous) {
+    if (typeof entry?.serverId !== 'string' || !isGalleryImageId(entry.imageId)) {
+      return res.status(400).json({ error: 'invalid gallery request' });
+    }
+    previous.set(entry.serverId, entry.imageId);
+  }
+  try {
+    return res.json({ items: await randomGallery(previous) });
+  } catch {
+    return res.status(503).json({ error: 'gallery unavailable' });
   }
 }

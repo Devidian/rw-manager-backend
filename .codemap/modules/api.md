@@ -8,6 +8,8 @@ Own REST endpoints, authentication, server configuration and MongoDB-backed stor
 ## Source and tests
 
 - The [gallery handler](../../src/handler/get-server-gallery-handler.ts) and [gallery service](../../src/service/server-gallery-service.ts) expose approved metadata and JPEGs from paired public servers. The proxy uses the [protected native request service](../../src/service/native-plugin-request-service.ts) and verifies publication upstream for every request. [Gallery tests](../../tests/server-gallery.test.ts) cover guest payloads and revocation.
+- `POST /api/data/gallery/random` aggregates one live sample per eligible server with bounded concurrency. [Guest projection](../../src/service/public-steam-id-service.ts) applies to this read-only POST as well.
+- Sampling consults the [plugin inventory](../../src/service/plugin-data-cache-service.ts) and uses a caller deadline covering queued and active requests. [Native request tests](../../tests/native-plugin-request-service.test.ts) cover queue expiry.
 
 - [API router](../../src/router/api-router.ts), [storage router](../../src/router/storage-router.ts), [handlers](../../src/handler/) and [DTOs](../../src/dto/) define the public surface.
 - [MongoDB adapter](../../src/db/mongodb.ts) and [manager store](../../src/db/manager-store.ts) own backend storage; [configuration](../../src/utils/app-config.ts) selects runtime settings.
