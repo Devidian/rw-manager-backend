@@ -70,6 +70,13 @@
 * keep proxied map WebSockets alive with ping/pong health checks
 * persist and publish offline status after failed scheduled query attempts
 
+## [0.15.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.14.1...rw-manager-backend-v0.15.0) (2026-12-20)
+
+
+### Added
+
+* support approved Server Gallery images and map access for guests ([bad7cf3](https://github.com/Devidian/rw-manager-backend/commit/bad7cf313a6ac1f717f1148892279625a33a9023))
+
 ## [0.14.1](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.14.0...rw-manager-backend-v0.14.1) (2026-12-18)
 
 
