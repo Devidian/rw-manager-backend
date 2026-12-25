@@ -15,6 +15,7 @@ import { getServerLiveStatusHandler } from '../handler/get-server-live-status-ha
 import { getServerStatisticsHandler } from '../handler/get-server-statistics-handler.js';
 import { getGlobalStatisticsHandler } from '../handler/get-global-statistics-handler.js';
 import { getServerMapHandler } from '../handler/get-server-map-handler.js';
+import { getNativeMapTileHandler } from '../handler/get-native-map-tile-handler.js';
 import { listServerPluginsHandler } from '../handler/list-server-plugins-handler.js';
 import { getMapLayerCapabilitiesHandler } from '../handler/get-map-layer-capabilities-handler.js';
 import { getMapClaimsHandler } from '../handler/get-map-claims-handler.js';
@@ -75,6 +76,7 @@ storageRouter.get('/server/:id/definitions/:category', requireAuth, gameDefiniti
 storageRouter.get('/server/:id/live', requireAuth, getServerLiveStatusHandler);
 storageRouter.get('/server/:id/statistics', getServerStatisticsHandler);
 storageRouter.get('/server/:id/map', getServerMapHandler);
+storageRouter.get('/server/:id/map/tile', getNativeMapTileHandler);
 storageRouter.get('/server/:id/plugins', listServerPluginsHandler);
 storageRouter.get('/server/:id/player', requireAuth, getAllPlayersHandler);
 storageRouter.get('/server/:id/config', requireAuth, getServerConfigHandler);

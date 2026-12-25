@@ -27,6 +27,7 @@ jest.unstable_mockModule('../src/service/map-service.js', () => ({
 }));
 jest.unstable_mockModule('../src/service/server-map-service.js', () => ({
   getStoredServerMap: getStoredServerMapMock,
+  getStoredNativeMapTile: jest.fn(),
 }));
 jest.unstable_mockModule('../src/service/auth-token-service.js', () => ({
   getUserFromBearerToken: getUserFromBearerTokenMock,

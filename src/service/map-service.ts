@@ -4,6 +4,11 @@ import type { GetServerMapResponse } from '../dto/get-server-map-response.js';
 import type { MapBounds } from '../interfaces/map-bounds.js';
 import type { MapMetadata } from '../interfaces/map-metadata.js';
 import { AppConfig } from '../utils/app-config.js';
+import { readBoundedResponseBody } from '../utils/bounded-response-body.js';
+import {
+  isNativeMapRoot, isNativeTemplate, NATIVE_SATELLITE_TEMPLATE, NATIVE_TERRAIN_TEMPLATE,
+  readNativeMapMetadata, type NativeMapEndpoint,
+} from './native-map-service.js';
 
 const RENDERER_MAP_SCHEMA_VERSION = 6;
 const REMOTE_METADATA_MAX_BYTES = 256 * 1024;
@@ -43,6 +48,25 @@ export async function getServerMap(
     : { available: false };
 }
 
+export async function getNativeRendererMap(
+  endpoint: NativeMapEndpoint, serverId: string,
+): Promise<GetServerMapResponse> {
+  try {
+    const producer = await readNativeMapMetadata(endpoint) as ProducerMetadata | undefined;
+    if (!producer || typeof producer.serverId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(producer.serverId)) {
+      return { available: false };
+    }
+    const metadata = validateRendererMetadata(producer, producer.serverId, undefined, true);
+    metadata.serverId = serverId;
+    metadata.worldKey = serverId;
+    metadata.tileUrl = endpoint.publicTileBase + NATIVE_TERRAIN_TEMPLATE;
+    if (metadata.satelliteTileUrl) metadata.satelliteTileUrl = endpoint.publicTileBase + NATIVE_SATELLITE_TEMPLATE;
+    return { available: true, metadata };
+  } catch {
+    return { available: false };
+  }
+}
+
 async function getRendererServerMap(
   tileRoot: string,
   serverId: string,
@@ -74,7 +98,8 @@ async function getRemoteRendererServerMap(
   let metadataUrl: URL;
   try {
     const rootUrl = new URL(mapUrl);
-    if (!['http:', 'https:'].includes(rootUrl.protocol) || rootUrl.username || rootUrl.password) {
+    if (!['http:', 'https:'].includes(rootUrl.protocol) || rootUrl.username || rootUrl.password ||
+        isNativeMapRoot(rootUrl)) {
       return { available: false };
     }
     metadataUrl = new URL(`${rootUrl.toString().replace(/\/+$/, '')}/metadata.json`);
@@ -88,11 +113,11 @@ async function getRemoteRendererServerMap(
       signal: AbortSignal.timeout(REMOTE_METADATA_TIMEOUT_MS),
       headers: { Accept: 'application/json' },
     });
-    if (!response.ok || Number(response.headers.get('content-length')) > REMOTE_METADATA_MAX_BYTES) {
+    if (!response.ok) {
       await response.body?.cancel();
       return { available: false };
     }
-    const producer = JSON.parse(await readBoundedBody(response)) as ProducerMetadata;
+    const producer = JSON.parse((await readBoundedResponseBody(response, REMOTE_METADATA_MAX_BYTES)).toString('utf8')) as ProducerMetadata;
     const metadata = validateRendererMetadata(producer, serverId, undefined);
     metadata.tileUrl = `${metadataUrl.origin}${producer.tileUrl as string}`;
     if (metadata.satelliteTileUrl) metadata.satelliteTileUrl = `${metadataUrl.origin}${producer.satelliteTileUrl as string}`;
@@ -102,31 +127,11 @@ async function getRemoteRendererServerMap(
   }
 }
 
-async function readBoundedBody(response: Response): Promise<string> {
-  if (!response.body) throw new Error('Missing metadata body');
-  const reader = response.body.getReader();
-  const chunks: Buffer[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > REMOTE_METADATA_MAX_BYTES) throw new Error('Metadata response too large');
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    await reader.cancel();
-    reader.releaseLock();
-  }
-  if (!size) throw new Error('Empty metadata body');
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 function validateRendererMetadata(
   value: ProducerMetadata,
   expectedServerId: string,
   publicTileRootUrl: string | undefined,
+  native = false,
 ): MapMetadata {
   if (
     value.schemaVersion !== RENDERER_MAP_SCHEMA_VERSION ||
@@ -144,10 +149,11 @@ function validateRendererMetadata(
     typeof value.updatedAt !== 'string' ||
     Number.isNaN(Date.parse(value.updatedAt)) ||
     typeof value.tileUrl !== 'string' ||
-    !value.tileUrl.startsWith(`/${expectedServerId}/`) ||
+    !(native ? isNativeTemplate(value.tileUrl, NATIVE_TERRAIN_TEMPLATE) : value.tileUrl.startsWith(`/${expectedServerId}/`)) ||
     (value.satelliteTileUrl !== undefined && (
       typeof value.satelliteTileUrl !== 'string' ||
-      !value.satelliteTileUrl.startsWith(`/${expectedServerId}/satellite/`)
+      !(native ? isNativeTemplate(value.satelliteTileUrl, NATIVE_SATELLITE_TEMPLATE)
+        : value.satelliteTileUrl.startsWith(`/${expectedServerId}/satellite/`))
     ))
   ) {
     throw new Error('Invalid renderer map metadata');

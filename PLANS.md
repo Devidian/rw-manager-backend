@@ -1,5 +1,7 @@
 # PLANS.md
 
+- [ ] Verify [native renderer maps](docs/active/native-map-renderer.md) through a live HTTPS Manager.
+
 - [x] Add public cross-server gallery sampling and legacy pagination compatibility.
 - [x] Bound sample latency and skip known non-gallery servers without caching public image metadata.
 - [x] Verify paired guest access and withdrawal of image approval for [OZ Server Gallery](docs/active/server-gallery.md).

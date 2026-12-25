@@ -24,11 +24,11 @@ GET /api/data/server/map/layers/players
 GET /api/data/server/map/layers/marketplaces/:areaId/offers
 ```
 
-Map tile rendering is owned by `rw-map-rendering`. For a server with a native
-Admin Utils `mapUrl`, the backend loads `<mapUrl>/metadata.json` directly and
-publishes its validated tile URLs from that renderer host. `mapUrl` must name
-that server's renderer directory, for example
-`https://tiles.example.com/server-abc123`, not a shared renderer root. Local
+For maps from the external `rw-map-rendering` service, the backend loads
+`metadata.json` from the server directory and publishes validated tile URLs
+on the renderer host. Admin Utils can advertise that directory, for example
+`https://tiles.example.com/server-abc123/`. The backend still accepts a shared
+tile root and appends the stored renderer ID when needed.
 `MAP_TILE_ROOT/<MAP_SERVER_ID>/metadata.json` remains a compatibility fallback.
 Renderer metadata may additionally expose `satelliteTileUrl`; the map response
 passes it through only after validating the server-specific satellite path.
@@ -68,6 +68,36 @@ MAP_TILE_ROOT_URL=https://tiles.example.com/maps
 MAP_SERVER_ID=server-f8e7fa9ca73fd4b4943db61a
 MAP_RECENT_PLAYER_DAYS=7
 ```
+
+### Maps from OZ Map Renderer
+
+For a public, unblocked server, set Admin Utils' `mapUrl` to the native game
+HTTP root, including the trailing slash. Enter the same URL under the server's
+canonical Manager catalog ID in the backend environment. Set the public HTTPS
+origin to the origin that already serves the Manager API.
+
+```dotenv
+MAP_NATIVE_ENDPOINTS='{"server-abc123":"http://game.internal:4254/plugins/oz---map-renderer/"}'
+MAP_NATIVE_PUBLIC_ORIGIN=https://manager.example.com
+```
+
+The backend reads `/plugins/oz---map-renderer/metadata.json` directly. It
+validates the Atlas schema-6 metadata and serves both tile templates through
+`GET /api/data/server/:id/map/tile?path={z}/{x}/{y}.png` (prefix the path with
+`satellite/` for satellite tiles). With only `ENABLE_STORAGE=true`, the tile
+URL uses `/api/storage/`. The metadata keeps the Manager catalog ID and existing
+guest satellite projection. Allowlisting a native endpoint makes its terrain
+and satellite imagery publicly retrievable by tile URL, as with external
+renderer assets.
+
+Only the configured endpoint matching the server's current `mapUrl` receives
+requests. Use a trusted private network for an HTTP upstream, or configure
+an HTTPS upstream with a trusted certificate. The Manager ignores client
+credentials and extra query parameters when fetching tiles, rejects redirects,
+and limits each request to five seconds. At most four native requests may be
+in flight per backend process. Metadata is limited to 64 KiB and tiles to
+512 KiB. Tiles support ETag revalidation. Missing configuration makes the
+native map unavailable. These settings apply to server-specific maps.
 
 ### Public server gallery
 

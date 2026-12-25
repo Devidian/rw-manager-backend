@@ -14,6 +14,7 @@ jest.unstable_mockModule('../src/db/manager-store.js', () => ({
 }));
 jest.unstable_mockModule('../src/service/map-service.js', () => ({
   getServerMap: getServerMapMock,
+  getNativeRendererMap: jest.fn(),
 }));
 
 const { getStoredServerMap } = await import('../src/service/server-map-service.js');

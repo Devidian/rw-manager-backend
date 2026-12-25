@@ -6,6 +6,7 @@ import { getServerAdminListHandler } from '../handler/get-server-admin-list-hand
 import { getServerNameHandler } from '../handler/get-server-name-handler.js';
 import { listServerPluginsHandler } from '../handler/list-server-plugins-handler.js';
 import { getEmbeddedServerMapHandler, getServerMapHandler } from '../handler/get-server-map-handler.js';
+import { getNativeMapTileHandler } from '../handler/get-native-map-tile-handler.js';
 import { getMapLayerCapabilitiesHandler } from '../handler/get-map-layer-capabilities-handler.js';
 import { getMapClaimsHandler } from '../handler/get-map-claims-handler.js';
 import { getMapPlayersHandler } from '../handler/get-map-players-handler.js';
@@ -39,6 +40,7 @@ dataServerRouter.get('/server/map/layers/gps-global-markers', requireAuth, getMa
 dataServerRouter.get('/server/map/layers/:kind', requireAuth, getMapNpcMarketsHandler);
 dataServerRouter.get('/server/:id/plugins', listServerPluginsHandler);
 dataServerRouter.get('/server/:id/map', getEmbeddedServerMapHandler);
+dataServerRouter.get('/server/:id/map/tile', getNativeMapTileHandler);
 dataServerRouter.get('/server/:id/map/layers', getMapLayerCapabilitiesHandler);
 dataServerRouter.get('/server/:id/map/layers/claims', requireAuth, getMapClaimsHandler);
 dataServerRouter.get('/server/:id/map/layers/players', requireAuth, getMapPlayersHandler);

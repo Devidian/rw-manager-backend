@@ -66,6 +66,20 @@ export class AppConfig {
   static get mapServerId(): string | undefined {
     return env.MAP_SERVER_ID?.trim() || undefined;
   }
+  static get mapNativeEndpoints(): Record<string, unknown> | undefined {
+    try {
+      const endpoints: unknown = JSON.parse(env.MAP_NATIVE_ENDPOINTS ?? 'null');
+      if (endpoints && typeof endpoints === 'object' && !Array.isArray(endpoints)) {
+        return endpoints as Record<string, unknown>;
+      }
+    } catch {
+      // An invalid allowlist disables native publication.
+    }
+    return undefined;
+  }
+  static get mapNativePublicOrigin(): string | undefined {
+    return env.MAP_NATIVE_PUBLIC_ORIGIN?.trim() || undefined;
+  }
   static get mapRecentPlayerDays(): number {
     return AppConfig.boundedInteger(env.MAP_RECENT_PLAYER_DAYS, 7, 1, 3650);
   }
