@@ -77,6 +77,24 @@
 * keep proxied map WebSockets alive with ping/pong health checks
 * persist and publish offline status after failed scheduled query attempts
 
+## [0.17.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.16.0...rw-manager-backend-v0.17.0) (2026-12-26)
+
+
+### Added
+
+* **map:** integrate native map renderer with Manager ([aed48bc](https://github.com/Devidian/rw-manager-backend/commit/aed48bc25f54b942809494fa4e9d2f5a5c760726))
+* **map:** register public native maps and serve transparent gaps ([078eacc](https://github.com/Devidian/rw-manager-backend/commit/078eacc7cdabc7f8827cb0f7b436aeb520fe2656))
+
+
+### Documentation
+
+* **agents:** require task-owned temporary resources and cleanup ([4519c70](https://github.com/Devidian/rw-manager-backend/commit/4519c70b9be539bdbbdcf54a2d892e00b707c527))
+
+
+### Tests
+
+* **manager:** cover map history, layer access and catalog administration ([603d668](https://github.com/Devidian/rw-manager-backend/commit/603d66810ec4ed569bdade5d79985d57bd2ee54f))
+
 ## [0.16.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.15.0...rw-manager-backend-v0.16.0) (2026-12-20)
 
 
