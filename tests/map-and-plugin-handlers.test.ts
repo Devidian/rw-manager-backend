@@ -24,6 +24,7 @@ jest.unstable_mockModule('../src/service/plugin-data-cache-service.js', () => ({
 }));
 jest.unstable_mockModule('../src/service/map-service.js', () => ({
   getServerMap: getServerMapMock,
+  getNativeRendererMap: jest.fn(),
 }));
 jest.unstable_mockModule('../src/service/server-map-service.js', () => ({
   getStoredServerMap: getStoredServerMapMock,

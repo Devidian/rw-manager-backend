@@ -71,7 +71,11 @@ MAP_RECENT_PLAYER_DAYS=7
 
 ### Maps from OZ Map Renderer
 
-For a public, unblocked server, set Admin Utils' `mapUrl` to the native game
+Set `MAP_NATIVE_PUBLIC_ORIGIN` to the HTTPS origin serving the API. Enable the data or storage API. Automatic registration uses an authenticated `nativeMap` version 1 connector session. The trusted proxy must supply the catalog IPv4 address in `X-Real-IP`. The catalog server must be public and unblocked. The backend derives the HTTP target from this literal public address and the game port minus one. The connector supplies only a sample tile path and optional source approval. No map URL, administrator UID or per-server entry is required for this flow.
+
+Manager confirms the source after validating metadata and retrieving a terrain PNG. Authorization expires after 150 seconds without renewal. The renderer normally checks every 60 seconds. Disconnecting, dropping the feature or changing identity or endpoint invalidates the grant. External source approval applies only to the same binding. Automatic grants are process-local. Route the connector and map requests to the same Manager instance.
+
+Private networks, explicit query overrides and proxies require operator approval through `MAP_NATIVE_ENDPOINTS`. For the legacy manual flow, set Admin Utils' `mapUrl` to the native game
 HTTP root, including the trailing slash. Enter the same URL under the server's
 canonical Manager catalog ID in the backend environment. Set the public HTTPS
 origin to the origin that already serves the Manager API.
@@ -90,13 +94,16 @@ guest satellite projection. Allowlisting a native endpoint makes its terrain
 and satellite imagery publicly retrievable by tile URL, as with external
 renderer assets.
 
-Only the configured endpoint matching the server's current `mapUrl` receives
-requests. Use a trusted private network for an HTTP upstream, or configure
+For manual publication only the approved root matching the stored URL receives requests. Automatic public HTTP upstreams do not provide transport encryption. For trusted private deployments use a private network or configure
 an HTTPS upstream with a trusted certificate. The Manager ignores client
 credentials and extra query parameters when fetching tiles, rejects redirects,
 and limits each request to five seconds. At most four native requests may be
-in flight per backend process. Metadata is limited to 64 KiB and tiles to
-512 KiB. Tiles support ETag revalidation. Missing configuration makes the
+in flight per backend process. Up to 128 more wait in arrival order within
+the same five-second deadline. Disconnected tile clients release their slots.
+Metadata is limited to 64 KiB and tiles to
+512 KiB. Tiles support ETag revalidation. Missing tiles on a published layer return
+a transparent 1×1 PNG with no-store. Unavailable maps and missing layers
+retain HTTP 404. Registration requires a real terrain tile. Missing configuration makes the
 native map unavailable. These settings apply to server-specific maps.
 
 ### Public server gallery

@@ -1,3 +1,4 @@
+import { mapIdentity, registerMap, revokeMap } from './native-map-registration.js';
 import { resetNativePluginAccess } from './native-plugin-request-service.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
@@ -5,6 +6,7 @@ import { isIP } from 'node:net';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import {
   listServers,
+  findServerById,
   claimServerConnectorCredential,
   replaceServerConnectorCredential,
   replaceServerConnectorCredentialIfCurrent,
@@ -37,6 +39,9 @@ const PROVISION_TIMEOUT_MS = 10000;
 const MAX_MESSAGES_PER_MINUTE = 120;
 
 interface ConnectorSession {
+  peer?: string;
+  identity?: string;
+  mapAttempt?: symbol;
   socket: WebSocket;
   events: string[];
   rateWindowStartedAt: number;
@@ -91,6 +96,7 @@ export function requestGameConnectorCredentialReset(serverId: string): boolean {
 export function closeGameConnectorSession(serverId: string): void {
   const session = activeSessions?.get(serverId);
   if (!session) return;
+  revokeMap(serverId);
   activeSessions?.delete(serverId);
   notifyFeatureChange(serverId, 'removed');
   if (session.socket.readyState === WebSocket.OPEN) session.socket.close(1001, 'server_pruned');
@@ -163,7 +169,7 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
     const timeout = setTimeout(() => closeWithError(socket, 'provision_timeout'), PROVISION_TIMEOUT_MS);
     socket.once('message', (data) => {
       void handleFirstMessage(request, data)
-        .then(({ provisioned, serverId }) => {
+        .then(({ provisioned, serverId, identity }) => {
           clearTimeout(timeout);
           if (provisioned) {
             sendThenClose(socket, { type: 'connector.provisioned', schemaVersion: 1, credential: provisioned }, 'provisioned');
@@ -171,7 +177,8 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
           }
           const previous = sessions.get(serverId!);
           if (previous) { rejectSocketRequests(previous.socket); previous.socket.close(1000, 'replaced'); }
-          sessions.set(serverId!, { socket, events: [], rateWindowStartedAt: Date.now(), messagesInRateWindow: 0, lastEventSequence: 0, auditWindowStartedAt: Date.now(), auditMessagesInRateWindow: 0, chatWindowStartedAt: Date.now(), chatMessagesInRateWindow: 0 });
+          revokeMap(serverId!);
+          sessions.set(serverId!, { socket, identity, peer: mapPeer(request), events: [], rateWindowStartedAt: Date.now(), messagesInRateWindow: 0, lastEventSequence: 0, auditWindowStartedAt: Date.now(), auditMessagesInRateWindow: 0, chatWindowStartedAt: Date.now(), chatMessagesInRateWindow: 0 });
           notifyFeatureChange(serverId!, 'connected');
           resetNativePluginAccess(serverId!);
           send(socket, { type: 'connector.authenticated', schemaVersion: 1, serverId });
@@ -188,7 +195,7 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
       clearTimeout(timeout);
       rejectSocketRequests(socket);
       for (const [serverId, session] of sessions) {
-        if (session.socket === socket) { sessions.delete(serverId); notifyFeatureChange(serverId, 'disconnected'); }
+        if (session.socket === socket) { revokeMap(serverId); sessions.delete(serverId); notifyFeatureChange(serverId, 'disconnected'); }
       }
     });
     socket.on('error', (error) => defaultLogger.debug('Game connector WebSocket error:', error.message));
@@ -200,6 +207,7 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
       stopHeartbeat();
       for (const socket of webSocketServer.clients) socket.close(1001, 'server_shutdown');
       const serverIds = [...sessions.keys()];
+      serverIds.forEach(revokeMap);
       sessions.clear();
       for (const serverId of serverIds) notifyFeatureChange(serverId, 'removed');
       if (activeSessions === sessions) activeSessions = undefined;
@@ -208,7 +216,7 @@ export function attachGameConnectorWebSocketService(server: HttpServer): GameCon
   };
 }
 
-async function handleFirstMessage(request: IncomingMessage, data: RawData): Promise<{ provisioned?: string; serverId?: string }> {
+async function handleFirstMessage(request: IncomingMessage, data: RawData): Promise<{ provisioned?: string; serverId?: string; identity?: string }> {
   if (Buffer.byteLength(rawText(data)) > MAX_CONTROL_BYTES) throw new ConnectorProtocolError('invalid_message');
   const message = parseMessage(data);
   if (isConnectorProvisionRequest(message)
@@ -217,7 +225,7 @@ async function handleFirstMessage(request: IncomingMessage, data: RawData): Prom
     return { provisioned: await provision(request, message.gamePort) };
   }
   if (isConnectorAuthenticateRequest(message) && message.credential.length <= 256) {
-    return { serverId: await authenticate(message.credential) };
+    return authenticate(message.credential);
   }
   throw new ConnectorProtocolError('invalid_message');
 }
@@ -250,7 +258,7 @@ async function provision(request: IncomingMessage, gamePort: number): Promise<st
   return credential;
 }
 
-async function authenticate(credential: string): Promise<string> {
+async function authenticate(credential: string): Promise<{ serverId: string; identity: string }> {
   if (!AppConfig.gameConnectorCredentialKey || credential.length > 256) throw new ConnectorProtocolError('unauthorized');
   for (const server of await listServers()) {
     if (!server.connectorCredential) continue;
@@ -261,9 +269,12 @@ async function authenticate(credential: string): Promise<string> {
     if (decrypted && constantTimeEquals(decrypted.credential, credential)) {
       if (decrypted.keyIndex > 0) {
         const reencrypted = encryptGameConnectorCredential(credential, AppConfig.gameConnectorCredentialKey);
-        await replaceServerConnectorCredentialIfCurrent(server.id, server.connectorCredential, reencrypted);
+        if (!await replaceServerConnectorCredentialIfCurrent(server.id, server.connectorCredential, reencrypted)) {
+          throw new ConnectorProtocolError('unauthorized');
+        }
+        return { serverId: server.id, identity: mapIdentity({ ...server, connectorCredential: reencrypted }) };
       }
-      return server.id;
+      return { serverId: server.id, identity: mapIdentity(server) };
     }
   }
   throw new ConnectorProtocolError('unauthorized');
@@ -298,8 +309,13 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
     if (isConnectorFeaturesRequest(message)
         && message.events.length <= 64 && message.events.every((event) => typeof event === 'string' && /^[a-z][A-Za-z0-9]{0,63}$/.test(event))) {
       session.events = [...new Set(message.events)];
+      if (!session.events.includes('nativeMap')) {
+        revokeMap(serverId);
+        session.mapAttempt = undefined;
+      }
       notifyFeatureChange(serverId, 'features');
       send(socket, { type: 'connector.features.accepted', schemaVersion: 1, events: session.events,
+        ...(session.events.includes('nativeMap') ? { nativeMapVersion: 1 } : {}),
         ...(session.events.includes('playerErasure') ? { playerErasure: true } : {}),
         ...(session.events.includes('ozEvent') ? { ozEventsLive: true } : {}),
         ...(AppConfig.enableAuth && session.events.includes('advancedChat') ? { advancedChatVersion: 1 } : {}),
@@ -310,6 +326,25 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
         && Number.isSafeInteger(message.sequence) && message.sequence > session.lastEventSequence
         && session.events.includes(message.event)) {
       session.lastEventSequence = message.sequence;
+      if (message.event === 'nativeMap' && session.identity) {
+        const attempt = Symbol();
+        session.mapAttempt = attempt;
+        const current = () => sessions.get(serverId) === session && session.mapAttempt === attempt &&
+          socket.readyState === WebSocket.OPEN;
+        const data = message.data;
+        const sample = data && typeof data === 'object' && 'sample' in data ? data.sample : undefined;
+        const approval = data && typeof data === 'object' && 'approval' in data && typeof data.approval === 'string'
+          ? data.approval : undefined;
+        const server = await findServerById(serverId);
+        if (!current()) return;
+        const result = server?.id === serverId ? await registerMap(server, session.identity, approval, current, sample, session.peer)
+          : { status: 'rejected' };
+        if (!current()) return;
+        if (result.status !== 'available') revokeMap(serverId);
+        send(socket, { type: 'connector.nativeMap.status', schemaVersion: 1, status: result.status,
+          ...(result.status === 'external' ? { offer: result.binding } : {}) });
+        return;
+      }
       for (const handler of eventHandlers) await handler(serverId, message.event, message.data);
       return;
     }
@@ -437,4 +472,8 @@ class ConnectorProtocolError extends Error {
   constructor(readonly code: string) {
     super(code);
   }
+}
+
+function mapPeer(request: IncomingMessage): string | undefined {
+  try { return peerIpFromRequest(request); } catch { return undefined; }
 }

@@ -13,12 +13,15 @@ export async function getNativeMapTileHandler(req: Request, res: Response): Prom
     res.status(404).end();
     return;
   }
+  const client = new AbortController();
+  const cancel = () => client.abort();
+  res.once('close', cancel);
   try {
-    const tile = await getStoredNativeMapTile(serverId, req.query.path, req.header('if-none-match'));
+    const tile = await getStoredNativeMapTile(serverId, req.query.path, req.header('if-none-match'), client.signal);
     if (tile.status === 200 || tile.status === 304) {
-      res.set('Cache-Control', 'public, no-cache');
+      if (!('placeholder' in tile)) res.set('Cache-Control', 'public, no-cache');
       res.set('Access-Control-Allow-Origin', '*');
-      if (tile.etag) res.set('ETag', tile.etag);
+      if ('etag' in tile && tile.etag) res.set('ETag', tile.etag);
     }
     if (tile.status === 200) {
       res.set('Content-Type', 'image/png');
@@ -29,5 +32,7 @@ export async function getNativeMapTileHandler(req: Request, res: Response): Prom
     res.status(tile.status).end();
   } catch {
     res.status(503).end();
+  } finally {
+    res.off('close', cancel);
   }
 }

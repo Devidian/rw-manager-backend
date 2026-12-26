@@ -33,6 +33,7 @@ const replaceServerConnectorCredentialIfCurrent = jest.fn(async (
 
 jest.unstable_mockModule('../src/db/manager-store.js', () => ({
   listServers,
+  findServerById: async (id: string) => servers.find(item => item.id === id),
   saveMasterServer,
   claimServerConnectorCredential,
   replaceServerConnectorCredential,
@@ -44,6 +45,9 @@ jest.unstable_mockModule('../src/utils/app-config.js', () => ({
     gameConnectorCredentialKey: 'connector-test-key-with-at-least-32-characters',
     gameConnectorPreviousCredentialKeys: ['previous-connector-test-key-with-at-least-32-characters'],
     gameConnectorTrustedProxyIps: ['127.0.0.1'],
+    mapNativePublicOrigin: 'https://manager.example',
+    enableData: true,
+    mapNativeEndpoints: { 'server-a': 'http://127.0.0.1:4254/plugins/oz---map-renderer/' },
   },
 }));
 jest.unstable_mockModule('../src/utils/logger.js', () => ({
@@ -55,6 +59,7 @@ const {
   attachGameConnectorWebSocketService,
   hasActiveGameConnectorFeature,
   registerGameConnectorEventHandler,
+  registerGameConnectorFeatureHandler,
   requestGameConnectorCredentialReset,
   requestGameConnector,
 } = await import('../src/service/game-connector-websocket-service.js');
@@ -135,6 +140,68 @@ describe('game connector WebSocket', () => {
       type: 'connector.features.accepted', schemaVersion: 1, events: ['playerStatus'],
     });
     socket.close();
+  });
+
+  test('native maps follow the authenticated session, external approval, reconnect and withdrawal', async () => {
+    const { registeredMap } = await import('../src/service/native-map-registration.js');
+    const { AppConfig } = await import('../src/utils/app-config.js');
+    const server = servers[0] as unknown as import('../src/interfaces/server-config.js').ServerConfig;
+    const credential = 'fixture';
+    Object.assign(server, { public: true, queryUrl: 'http://203.0.113.7:4254', mapUrl: 'https://previous.example/',
+      connectorCredential: encryptGameConnectorCredential(credential, AppConfig.gameConnectorCredentialKey!) });
+    const root = '/plugins/oz---map-renderer/';
+    const bounds = { minX: -1, minZ: 0, maxX: 0, maxZ: 1 };
+    const upstream = jest.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      const target = new URL(String(url));
+      expect(target.origin).toBe('http://127.0.0.1:4254');
+      if (target.pathname === root + 'metadata.json') return Response.json({
+        schemaVersion: 6, serverId: 'oz-map', displayName: 'Map', tileSize: 256, chunkSize: 32,
+        pixelsPerBlock: 4, nativeTileSizeChunks: 2, nativeZoom: 8, minZoom: 0, generatedTileBounds: bounds,
+        generatedChunkBounds: bounds, updatedAt: new Date().toISOString(), tileUrl: root + 'tile?path={z}/{x}/{y}.png',
+      });
+      expect(target.searchParams.get('path')).toBe('8/-1/0.png');
+      return new Response(new Uint8Array([137,80,78,71,13,10,26,10]), { headers: { 'Content-Type': 'image/png' } });
+    });
+    let approval: unknown;
+    try {
+      for (let i = 0; i < 2; i++) {
+        const socket = await connect(baseUrl);
+        const send = async (frame: Record<string, unknown>) => {
+          const response = messages(socket, 1);
+          socket.send(JSON.stringify({ schemaVersion: 1, ...frame }));
+          return (await response)[0];
+        };
+        await send({ type: 'connector.authenticate', credential });
+        expect(await send({ type: 'connector.features', events: ['nativeMap'] })).toMatchObject({ nativeMapVersion: 1 });
+        const event = { type: 'connector.event', event: 'nativeMap', serverId: 'other' };
+        const data = { sample: '8/-1/0.png', url: 'https://ignored.example/' };
+        if (!approval) {
+          const offer = await send({ ...event, data, sequence: 1 });
+          expect(offer.status).toBe('external');
+          expect(upstream).not.toHaveBeenCalled();
+          approval = offer.offer;
+        }
+        expect(await send({ ...event, data: { ...data, approval }, sequence: 2 })).toMatchObject({ status: 'available' });
+        expect(registeredMap(server)?.publicTileBase).toBe('https://manager.example/api/data/server/server-a/map/');
+        if (i === 1) {
+          await send({ type: 'connector.features', events: [] });
+          expect(registeredMap(server)).toBeUndefined();
+        }
+        // The client close event can precede the server's disconnect handler.
+        await new Promise<void>(resolve => {
+          const detach = registerGameConnectorFeatureHandler((id, change) => {
+            if (id === server.id && change === 'disconnected') {
+              detach();
+              resolve();
+            }
+          });
+          socket.close();
+        });
+        expect(registeredMap(server)).toBeUndefined();
+      }
+      expect(upstream).toHaveBeenCalledTimes(4);
+      expect(server.mapUrl).toBe('https://previous.example/');
+    } finally { upstream.mockRestore(); }
   });
 
   test('accepts a previous encryption key once and re-encrypts the stored credential with the current key', async () => {

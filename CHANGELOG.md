@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Serve transparent gaps on published native layers and queue short tile bursts.
+
+- Register public native maps through authenticated connector sessions, verify a terrain PNG and preserve existing sources until explicitly replaced.
+
 - Serve OZ Map Renderer maps over the Manager's HTTPS API using per-server native endpoint allowlisting.
 - Sample one approved image per public gallery with optional previous-image exclusion.
 - Skip servers without Gallery in the current plugin inventory and limit slow sample requests to one second with a one-minute retry delay.

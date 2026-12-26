@@ -1,5 +1,5 @@
 export interface NativeAdminUtilsInfo {
-  mapUrl: string;
+  mapUrl?: string;
   adminUid: string;
   admins: string[];
 }
@@ -17,7 +17,8 @@ export function parseNativeAdminUtilsInfo(payload: unknown): NativeAdminUtilsInf
     const normalized = uid(entry);
     return normalized ? [normalized] : [];
   })])];
-  return { mapUrl, adminUid, admins };
+  // Derived renderer URLs must never overwrite or persist as manual endpoints.
+  return value.automaticMap === true ? { adminUid, admins } : { mapUrl, adminUid, admins };
 }
 
 function httpUrl(value: unknown): string | undefined {

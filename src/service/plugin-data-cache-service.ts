@@ -172,8 +172,8 @@ async function fetchPluginDataForServer(
     if (globalMarketplaceOffers !== undefined) data['ozmarketplace.offers.global'] = globalMarketplaceOffers;
   }
   const nativeInfo = parseNativeAdminUtilsInfo(data['ozadminutils.info']);
-  if (nativeInfo && (server.mapUrl !== nativeInfo.mapUrl || server.adminUid !== nativeInfo.adminUid)) {
-    await updateServer(server.id, { mapUrl: nativeInfo.mapUrl, adminUid: nativeInfo.adminUid });
+  if (nativeInfo && ((nativeInfo.mapUrl && server.mapUrl !== nativeInfo.mapUrl) || server.adminUid !== nativeInfo.adminUid)) {
+    await updateServer(server.id, { ...(nativeInfo.mapUrl ? { mapUrl: nativeInfo.mapUrl } : {}), adminUid: nativeInfo.adminUid });
   }
   const playerlist = data['ozadminutils.playerlist'];
   if (!playerlist || typeof playerlist !== 'object' || (playerlist as { consentVersion?: unknown }).consentVersion !== 1) {

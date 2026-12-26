@@ -121,7 +121,28 @@ test('projects Atlas metadata and serves both layers through HTTPS URLs using th
   expect(upstreamRequests.at(-1)?.url).toBe(ROOT + 'tile?path=' + SATELLITE);
   await request(app).get(satellitePath).set('If-None-Match', ETAG)
     .expect(304).expect('ETag', ETAG).expect('Cache-Control', 'public, no-cache');
-  await request(app).get(TILE_PATH + '?path=8/0/0.png').expect(404).expect('Cache-Control', 'no-store');
+});
+
+test.each(['8/0/0.png', 'satellite/8/0/0.png'])('serves a temporary transparent gap for %s only on a published layer', async path => {
+  const tile = await request(app).get(TILE_PATH).query({ path }).expect(200)
+    .expect('Content-Type', 'image/png').expect('Cache-Control', 'no-store').expect('Access-Control-Allow-Origin', '*');
+  expect(tile.body.toString('base64')).toBe('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=');
+  expect(tile.headers.etag).toBeUndefined();
+  serveUpstream = (_req, res) => res.writeHead(404).end();
+  await request(app).get(TILE_PATH).query({ path }).expect(404);
+});
+
+test('keeps unpublished satellite gaps and failed registration samples unavailable', async () => {
+  serveUpstream = (req, res) => {
+    if (req.url === ROOT + 'metadata.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...atlas, satelliteTileUrl: undefined }));
+    } else res.writeHead(404).end();
+  };
+  await request(app).get(TILE_PATH).query({ path: SATELLITE }).expect(404);
+  const { mapIdentity, registerMap } = await import('../src/service/native-map-registration.js');
+  stored.connectorCredential = 'paired';
+  const registration = await registerMap(stored, mapIdentity(stored), undefined, () => true, TERRAIN);
+  expect(registration.status).toBe('unreachable');
 });
 
 test('uses the storage tile route when the public data API is disabled', async () => {
@@ -221,8 +242,15 @@ test('limits concurrent native requests and releases capacity when they finish',
   const pending = Array.from({ length: 4 }, () => request(app).get(tilePath).expect(200).then(() => undefined));
   try {
     await ready;
-    await request(app).get(tilePath).expect(503);
-    await request(app).get(MAP_PATH).expect(200, { available: false });
+    const { readNativeMapTile } = await import('../src/service/native-map-service.js');
+    const endpoint = { root: new URL(mapUrl), publicTileBase: '' };
+    const cancel = new AbortController();
+    const queued = Array.from({ length: 128 }, () => readNativeMapTile(endpoint, TERRAIN, undefined, cancel.signal));
+    await expect(readNativeMapTile(endpoint, TERRAIN, undefined)).resolves.toEqual({ status: 503 });
+    cancel.abort();
+    expect((await Promise.all(queued)).every(tile => tile.status === 503)).toBe(true);
+    const burst = Array.from({ length: 24 }, () => readNativeMapTile(endpoint, TERRAIN, undefined));
+    pending.push(Promise.all(burst).then(tiles => { expect(tiles.every(tile => tile.status === 200)).toBe(true); }));
     expect(upstreamRequests).toHaveLength(4);
   } finally {
     for (const res of held) res.writeHead(200, { 'Content-Type': 'image/png' }).end(PNG);
@@ -230,4 +258,53 @@ test('limits concurrent native requests and releases capacity when they finish',
     await Promise.all(pending);
   }
   await request(app).get(tilePath).expect(200);
+});
+
+test('automatic proxy verifies actual terrain, requires consent for replacement and revokes on change', async () => {
+  const { mapIdentity, registerMap, registeredMap, revokeMap } = await import('../src/service/native-map-registration.js');
+  stored.connectorCredential = 'paired';
+  stored.mapUrl = 'https://previous.example/world/';
+  const identity = mapIdentity(stored);
+  const offer = await registerMap(stored, identity, undefined, () => true, TERRAIN);
+  expect(offer.status).toBe('external');
+  expect(upstreamRequests).toHaveLength(0);
+  expect((await registerMap(stored, identity, offer.binding, () => true, '8/2/0.png')).status).toBe('unreachable');
+  expect(registeredMap(stored)).toBeUndefined();
+  expect((await registerMap(stored, identity, offer.binding, () => true, TERRAIN)).status).toBe('available');
+  expect(stored.mapUrl).toBe('https://previous.example/world/');
+  expect((await request(app).get(MAP_PATH).expect(200)).body.available).toBe(true);
+  await request(app).get(TILE_PATH).query({ path: TERRAIN }).expect(200);
+  stored.blocked = true;
+  await request(app).get(TILE_PATH).query({ path: TERRAIN }).expect(404);
+  stored.blocked = false;
+  expect(registeredMap(stored)).toBeUndefined();
+  stored.mapUrl = 'https://new.example/world/';
+  expect((await registerMap(stored, identity, offer.binding, () => true, TERRAIN)).status).toBe('external');
+  stored.mapUrl = undefined;
+  expect((await registerMap(stored, identity, undefined, () => false, TERRAIN)).status).toBe('unreachable');
+  expect(registeredMap(stored)).toBeUndefined();
+  expect((await registerMap(stored, identity, undefined, () => true, TERRAIN)).status).toBe('available');
+  stored.connectorCredential = 'rotated';
+  expect(registeredMap(stored)).toBeUndefined();
+  expect((await registerMap(stored, identity, undefined, () => true, TERRAIN)).status).toBe('rejected');
+  revokeMap(stored.id);
+});
+
+test('automatic routes only use canonical public catalog peers and the query port', async () => {
+  const { catalogMapEndpoint } = await import('../src/service/native-map-service.js');
+  const { mapIdentity, registerMap } = await import('../src/service/native-map-registration.js');
+  delete process.env.MAP_NATIVE_ENDPOINTS;
+  Object.assign(stored, { connectorCredential: 'paired', ip: '82.165.51.138', port: 4355,
+    queryUrl: 'http://82.165.51.138:4354', mapUrl: undefined });
+  expect(catalogMapEndpoint(stored)?.root.href).toBe(stored.queryUrl + ROOT);
+  expect((await registerMap(stored, mapIdentity(stored), undefined, () => true, TERRAIN, '127.0.0.1')).status)
+    .toBe('rejected');
+  for (const ip of ['127.0.0.1', '169.254.169.254', '10.0.0.1', '192.168.10.1', '100.64.1.1', 'example.org', '::1']) {
+    expect(catalogMapEndpoint({ ...stored, ip, queryUrl: `http://${ip}:4354` })).toBeUndefined();
+  }
+  for (const invalid of [{ public: false }, { blocked: true }, { queryUrlExplicit: true }, { port: 4255 },
+    { connectorCredential: undefined }, { queryUrl: 'http://other.example/' }]) {
+    expect(catalogMapEndpoint({ ...stored, ...invalid })).toBeUndefined();
+  }
+  expect(upstreamRequests).toHaveLength(0);
 });

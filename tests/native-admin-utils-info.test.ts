@@ -30,3 +30,8 @@ describe('native Admin Utils info', () => {
     })).toBeUndefined();
   });
 });
+
+test('automatic URLs are informational and cannot replace a stored manual source', () => {
+  expect(parseNativeAdminUtilsInfo({ schemaVersion: 1, automaticMap: true,
+    mapUrl: 'https://maps.example/', adminUid: '1', admins: [] })).toEqual({ adminUid: '1', admins: ['1'] });
+});
