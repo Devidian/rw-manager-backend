@@ -16,7 +16,10 @@ jest.unstable_mockModule('../src/service/map-layer-service.js', () => ({
   getMapNpcMarkets: markets, getMapGlobalMarketplaceOffers: offers,
 }));
 jest.unstable_mockModule('../src/handler/map-layer-access.js', () => ({
-  requestMapLayerAccess: (user?: { steamId: string }) => ({ manager: user?.steamId === 'player' }),
+  requestMapLayerAccess: (user?: { steamId: string }) => ({
+    manager: user?.steamId === 'player' || user?.steamId === 'admin',
+    history: user?.steamId === 'player',
+  }),
 }));
 jest.unstable_mockModule('../src/handler/server-route-context.js', () => ({
   prepareServerRoute: (req: express.Request) => {
@@ -42,7 +45,7 @@ app.get('/npc/:kind', getMapNpcMarketsHandler);
 beforeEach(() => { fetchPage.mockReset(); });
 
 test('history checks server and consent before requesting any sectors', async () => {
-  for (const suffix of ['', '?uid=other', '?uid=player&global=1']) await request(app).get('/history' + suffix).expect(403);
+  for (const suffix of ['', '?uid=other', '?uid=admin', '?uid=player&global=1']) await request(app).get('/history' + suffix).expect(403);
   expect(await getPlayerMapHistory(server, 'unknown')).toBeNull();
   expect(fetchPage).not.toHaveBeenCalled();
 });

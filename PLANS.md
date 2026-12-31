@@ -1,5 +1,11 @@
 # PLANS.md
 
+- [x] Separate dashboard navigation during export gaps from authorization and check server-specific admin metadata for general map overlays.
+
+- [x] Authorize and validate batched ingredient price lookups for the trader editor.
+
+- [ ] Integrate and verify [online trader management](docs/active/online-traders.md).
+
 - [ ] Verify [native renderer maps](docs/active/native-map-renderer.md) through a live HTTPS Manager.
 
 - [x] Add public cross-server gallery sampling and legacy pagination compatibility.

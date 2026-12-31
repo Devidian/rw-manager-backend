@@ -1,4 +1,5 @@
 import { mapIdentity, registerMap, revokeMap } from './native-map-registration.js';
+import { isTraderFileOperation, maxTraderBytes, receiveTraderEvent, resetTraderAvailability, traderFeature } from './trader-availability-service.js';
 import { resetNativePluginAccess } from './native-plugin-request-service.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
@@ -49,6 +50,7 @@ interface ConnectorSession {
   lastEventSequence: number;
   auditWindowStartedAt: number;
   auditMessagesInRateWindow: number;
+  traderWindow?: { start: number; count: number };
   chatWindowStartedAt: number;
   chatMessagesInRateWindow: number;
 }
@@ -65,6 +67,9 @@ export function registerGameConnectorFeatureHandler(handler: GameConnectorFeatur
 }
 
 function notifyFeatureChange(serverId: string, change: GameConnectorFeatureChange): void {
+  if (change !== 'features' || !hasActiveGameConnectorFeature(serverId, traderFeature)) {
+    resetTraderAvailability(serverId, change === 'features');
+  }
   for (const handler of featureHandlers) handler(serverId, change);
 }
 
@@ -124,7 +129,10 @@ export function requestGameConnector(serverId: string, feature: string, data: un
   if (pendingRequests.size >= MAX_PENDING_REQUESTS) return Promise.reject(new GameConnectorRequestError('busy'));
   const requestId = randomUUID();
   const payload = JSON.stringify({ type: 'connector.request', schemaVersion: 1, requestId, feature, data });
-  if (Buffer.byteLength(payload) > 128 * 1024) return Promise.reject(new GameConnectorRequestError('request_too_large'));
+  const largeFile = feature === traderFeature && isTraderFileOperation(data);
+  if (Buffer.byteLength(payload) > (largeFile ? maxTraderBytes : 128 * 1024)) {
+    return Promise.reject(new GameConnectorRequestError('request_too_large'));
+  }
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingRequests.delete(requestId);
@@ -159,7 +167,7 @@ export interface GameConnectorWebSocketService {
 
 /** Accepts provisioning and authenticated game connector sessions. */
 export function attachGameConnectorWebSocketService(server: HttpServer): GameConnectorWebSocketService {
-  const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+  const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: maxTraderBytes });
   const unregisterEndpoint = registerWebSocketEndpoint(server, CONNECTOR_PATH, webSocketServer);
   const stopHeartbeat = startWebSocketHeartbeat(webSocketServer);
   const sessions = new Map<string, ConnectorSession>();
@@ -290,6 +298,9 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
       const pending = pendingRequests.get(message.requestId);
       // Late responses can arrive after a timeout and must not close a healthy connector.
       if (!pending || pending.socket !== socket) return;
+      if (pending.feature !== traderFeature && Buffer.byteLength(rawText(data)) > MAX_MESSAGE_BYTES) {
+        throw new ConnectorProtocolError('invalid_message');
+      }
       pendingRequests.delete(message.requestId);
       clearTimeout(pending.timer);
       if (message.feature !== pending.feature) pending.reject(new GameConnectorRequestError('invalid_response'));
@@ -303,6 +314,13 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
       if (!consumeAuditAllowance(session)) return;
     } else if (message.type === 'connector.event' && message.event === 'advancedChat') {
       if (!consumeChatAllowance(session, message.data)) return;
+    } else if (message.type === 'connector.event' && message.event === traderFeature) {
+      // A trader burst must not exhaust the shared feature and consent control budget.
+      const now = Date.now();
+      if (!session.traderWindow || now - session.traderWindow.start >= 60_000) {
+        session.traderWindow = { start: now, count: 0 };
+      }
+      if (++session.traderWindow.count > MAX_MESSAGES_PER_MINUTE) throw new ConnectorProtocolError('rate_limited');
     } else if (!consumeMessageAllowance(session)) {
       throw new ConnectorProtocolError('rate_limited');
     }
@@ -326,6 +344,10 @@ async function handleAuthenticatedMessage(socket: WebSocket, serverId: string, s
         && Number.isSafeInteger(message.sequence) && message.sequence > session.lastEventSequence
         && session.events.includes(message.event)) {
       session.lastEventSequence = message.sequence;
+      if (message.event === traderFeature) {
+        receiveTraderEvent(serverId, message.data);
+        return;
+      }
       if (message.event === 'nativeMap' && session.identity) {
         const attempt = Symbol();
         session.mapAttempt = attempt;

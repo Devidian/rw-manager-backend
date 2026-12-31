@@ -24,7 +24,12 @@ const main = async () => {
     process.once('SIGTERM', stopRefreshScheduler);
   }
 
-  app.use(express.json());
+  const json = express.json();
+  app.use((req, res, next) => {
+    // The protected trader route validates server administration before parsing a large document.
+    if (req.method === 'POST' && /^\/api\/storage\/server\/[^/]+\/traders\/request\/?$/i.test(req.path)) return next();
+    return json(req, res, next);
+  });
 
   // debugger middleware
   app.use((req, res, next) => {

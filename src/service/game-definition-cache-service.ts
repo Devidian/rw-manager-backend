@@ -2,6 +2,61 @@ import { createHash } from 'node:crypto';
 import { getMongoClient } from '../db/mongodb.js';
 import { AppConfig } from '../utils/app-config.js';
 import { GameConnectorRequestError, requestGameConnector } from './game-connector-websocket-service.js';
+import { subscribeTraderChanges, traderAvailability } from './trader-availability-service.js';
+import type { TraderRequest } from '../validator/trader-request-validator.js';
+
+// Shop versions include a unique load identifier. Keep these short-lived pages in memory.
+type Page = Record<string, unknown>;
+const traderPages = new Map<string, { serverId: string; value: Page; bytes: number }>();
+const pageRequests = new Map<string, Promise<Page>>();
+const maxPageBytes = 32 * 1024 * 1024;
+let cachedBytes = 0;
+
+subscribeTraderChanges((serverId, change) => {
+  if (change) return;
+  for (const [key, page] of traderPages) {
+    if (page.serverId !== serverId) continue;
+    traderPages.delete(key);
+    cachedBytes -= page.bytes;
+  }
+});
+
+export async function getTraderDefinitions(serverId: string, request: TraderRequest,
+    load: () => Promise<Page>): Promise<Page> {
+  const current = traderAvailability(serverId);
+  const key = JSON.stringify([serverId, current.version, request.operation, request.language, request.itemType, request.offset]);
+  const page = traderPages.get(key);
+  if (page) {
+    traderPages.delete(key);
+    traderPages.set(key, page);
+    return page.value;
+  }
+  const pending = pageRequests.get(key);
+  if (pending) return pending;
+  const task = (async () => {
+    const value = await load();
+    if (value.error) return value;
+    if (current !== traderAvailability(serverId) || value.version !== current.version) {
+      throw new GameConnectorRequestError('definitions_changed');
+    }
+    if (!Array.isArray(value.entries) || value.entries.length > 10000 ||
+        !(value.nextOffset === null || (Number.isSafeInteger(value.nextOffset) && Number(value.nextOffset) > Number(request.offset)))) {
+      throw new GameConnectorRequestError('invalid_response');
+    }
+    const bytes = Buffer.byteLength(JSON.stringify(value));
+    if (bytes > maxPageBytes) throw new GameConnectorRequestError('invalid_response');
+    while (cachedBytes + bytes > maxPageBytes || traderPages.size >= 512) {
+      const oldest = traderPages.keys().next().value!;
+      cachedBytes -= traderPages.get(oldest)!.bytes;
+      traderPages.delete(oldest);
+    }
+    traderPages.set(key, { serverId, value, bytes });
+    cachedBytes += bytes;
+    return value;
+  })();
+  pageRequests.set(key, task);
+  try { return await task; } finally { pageRequests.delete(key); }
+}
 
 type Category = 'items' | 'npcs' | 'clothing';
 interface Metadata { gameVersion: string; formatVersion: number; scope: 'global' | 'server'; category: Category; fingerprint: string }

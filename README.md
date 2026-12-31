@@ -1,9 +1,25 @@
 # rw-manager-backend
 
+A verified user can still find a server under My Servers when the current player export is missing and their UID remains in the stored roster without a pending deletion. A current export takes precedence. This display rule grants no login or data rights. General map overlays also accept current Admin Utils administrator metadata for that server. Player positions require map consent and personal history still requires membership in the current Manager export.
+
 Each master-list refresh fetches the server's `/info` response with a bounded timeout. Its name becomes the catalog label; the contact Steam ID is kept in the transient cache for servers without a participation marker so a verified contact can sign in and approve one. Approval always rechecks the live `/info` contact.
 
 Backend API for Rising World server management with TypeScript, Express 5,
 MongoDB storage and plugin-route cache integration.
+
+## Online trader management
+
+The authenticated read operation `getIngredientPrices` takes 1–256 item names in `items` and a boolean `includeSystem`. Shop returns matching offer files, variants, base prices and currency overrides. The editor excludes its current file. The result is limited to 5,000 matches.
+
+Verified server administrators can query `GET /api/storage/server/:id/traders/capability` for `enabled`, `disabled`, `unavailable` or `unsupported`. The current Shop and Tools plugins must advertise `traderManagementV1` and provide an enabled status. Access requires a valid bearer token and current server administration on every request.
+
+Use `POST /api/storage/server/:id/traders/request` with `operation`, a UUID v4 `requestId` and operation arguments. The backend supplies the administrator identity. Shop handles operation validation, revision checks and duplicate mutation IDs. Domain errors are returned in the response body. A timeout or disconnect can leave the outcome uncertain. Reload the affected data before taking another action. File requests and Shop responses have a 4 MiB limit including the connector envelope.
+
+The read-only operation `previewTraderOffer` takes an optional `file` and a JSON string `content` containing a single-offer array or `[]` for Wallet currencies alone. The response includes `currencies` and `prices`. Each price row reports stock, effective currency and buy and sell prices from the player’s perspective.
+
+The authenticated `/api/storage/server-live` socket accepts `traders.subscribe` and `traders.unsubscribe` with `schemaVersion: 1` and `serverId`. It sends `traders.status`, `traders.changed` and `traders.denied`. Stock changes are coalesced. The backend verifies access again before each delivery.
+
+Item and recipe pages use a bounded in-memory cache keyed by server, plugin load version, language, item type, operation and offset. The backend checks the active Shop version before every hit and clears entries on status changes. See the [integration notes](docs/active/online-traders.md).
 
 ## Boss configuration and game definitions
 

@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Keep known servers visible to verified players during export gaps. Permit current server admins to view general map overlays while retaining separate checks for player positions and personal history.
+
+- Validate server-scoped ingredient price reads for the visual trader editor.
+
+- Add verified server administrator access to OZ Shop trader management, scoped live invalidations and versioned item and recipe pages.
+
 - Serve transparent gaps on published native layers and queue short tile bursts.
 
 - Register public native maps through authenticated connector sessions, verify a terrain PNG and preserve existing sources until explicitly replaced.

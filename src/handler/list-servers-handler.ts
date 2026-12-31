@@ -12,7 +12,8 @@ export async function listServersHandler(req: Request, res: Response) {
   const request = req as RequestWithUser;
   const user = request.user ?? await getUserFromBearerToken(req.header('authorization'));
   const masterOnly = req.query?.masterOnly === 'true';
-  const dashboardIds = !masterOnly && user?.steamId ? new Set((await managerAccess(user.steamId)).serverIds) : new Set<string>();
+  const verifiedUid = user?.steamVerifiedAt ? user.steamId : undefined;
+  const dashboardIds = !masterOnly && verifiedUid ? new Set((await managerAccess(verifiedUid)).serverIds) : new Set<string>();
   const servers = await listServers({
     userId: user?.id,
     userSteamId: user?.steamVerifiedAt ? user.steamId : undefined,
@@ -27,7 +28,8 @@ export async function listServersHandler(req: Request, res: Response) {
       return {
         ...server,
         ...(!user ? { onlinePlayers: undefined } : {}),
-        dashboardVisible: !server.masterOnly && dashboardIds.has(server.id),
+        dashboardVisible: !server.masterOnly && !!verifiedUid && (dashboardIds.has(server.id) ||
+          (server.dashboardVisible === true && inventory?.data?.['ozadminutils.playerlist'] === undefined)),
         canApprove: server.masterOnly === true && !!user?.steamVerifiedAt && !!user.steamId &&
           !!server.info && typeof server.info === 'object' &&
           (server.info as { contact?: unknown }).contact === user.steamId,

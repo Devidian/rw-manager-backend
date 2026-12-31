@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { jest } from '@jest/globals';
 import { WebSocket, type RawData } from 'ws';
+import { traderAvailability, subscribeTraderChanges } from '../src/service/trader-availability-service.js';
 
 const servers: Array<Record<string, unknown>> = [{ id: 'server-a', ip: '203.0.113.7', port: 4255 }];
 const listServers = jest.fn(async () => servers);
@@ -256,6 +257,56 @@ describe('game connector WebSocket', () => {
     await expect(requestGameConnector('server-other', 'bossConfigurationV1', {})).rejects.toMatchObject({ code: 'unavailable' });
   });
 
+  test('negotiates Shop status, limits document sizes and revokes access on disconnect', async () => {
+    const { AppConfig } = await import('../src/utils/app-config.js');
+    const credential = 'shop-fixture';
+    servers[0].connectorCredential = encryptGameConnectorCredential(credential, AppConfig.gameConnectorCredentialKey!);
+    const socket = await connect(baseUrl);
+    const send = (payload: Record<string, unknown>) => {
+      const received = messages(socket, 1);
+      socket.send(JSON.stringify({ schemaVersion: 1, ...payload }));
+      return received;
+    };
+    const feature = 'traderManagementV1';
+    await send({ type: 'connector.authenticate', credential });
+    await send({ type: 'connector.features', events: ['bossConfigurationV1'] });
+    expect(traderAvailability('server-a').status).toBe('unsupported');
+    await send({ type: 'connector.features', events: ['bossConfigurationV1', feature] });
+    const enabled = new Promise<void>(resolve => {
+      const stop = subscribeTraderChanges(id => {
+        if (id === 'server-a' && traderAvailability(id).status === 'enabled') { stop(); resolve(); }
+      });
+    });
+    socket.send(JSON.stringify({ type: 'connector.event', schemaVersion: 1, event: feature, sequence: 1,
+      data: { status: 'enabled', version: 'v1' } }));
+    await enabled;
+    const content = 'x'.repeat(3 * 1024 * 1024);
+    await expect(requestGameConnector('server-a', 'bossConfigurationV1', { content })).rejects.toMatchObject({ code: 'request_too_large' });
+    await expect(requestGameConnector('server-a', feature, { operation: 'updateTraderName', content })).rejects.toMatchObject({ code: 'request_too_large' });
+    await expect(requestGameConnector('server-a', feature, { operation: 'updateOfferFile', content: content + content })).rejects.toMatchObject({ code: 'request_too_large' });
+    const wire = messages(socket, 1);
+    const result = requestGameConnector('server-a', feature, { operation: 'updateOfferFile', content });
+    const [frame] = await wire;
+    expect((frame.data as { content: string }).content.length).toBe(content.length);
+    socket.send(JSON.stringify({ type: 'connector.response', schemaVersion: 1, feature, requestId: frame.requestId, data: { content } }));
+    expect(((await result) as { content: string }).content.length).toBe(content.length);
+    // A large late result must not close the socket or resolve a later operation.
+    socket.send(JSON.stringify({ type: 'connector.response', schemaVersion: 1, feature, requestId: frame.requestId, data: { content } }));
+    const detailsWire = messages(socket, 1);
+    const details = requestGameConnector('server-a', feature, { operation: 'getTraderDetails', id: 'one' });
+    const [detailsRequest] = await detailsWire;
+    socket.send(JSON.stringify({ type: 'connector.response', schemaVersion: 1, feature, requestId: detailsRequest.requestId, data: { offers: content } }));
+    expect(((await details) as { offers: string }).offers.length).toBe(content.length);
+    await send({ type: 'connector.features', events: [feature] });
+    const disconnected = new Promise<void>(resolve => {
+      const stop = subscribeTraderChanges(id => {
+        if (id === 'server-a' && traderAvailability(id).status === 'unavailable') { stop(); resolve(); }
+      });
+    });
+    socket.close();
+    await disconnected;
+  });
+
   test('sends a reset command only to the authenticated server session', async () => {
     expect(requestGameConnectorCredentialReset('server-a')).toBe(false);
     const provision = await connect(baseUrl);
@@ -275,7 +326,7 @@ describe('game connector WebSocket', () => {
     socket.close();
   });
 
-  test('closes an authenticated connector that exceeds the bounded message rate', async () => {
+  test.each(['control', 'traders'])('bounds the independent %s message rate', async kind => {
     const provision = await connect(baseUrl);
     const provisioned = messages(provision, 1);
     provision.send(JSON.stringify({ type: 'connector.provision', schemaVersion: 1, gamePort: 4255 }));
@@ -285,6 +336,19 @@ describe('game connector WebSocket', () => {
     socket.send(JSON.stringify({ type: 'connector.authenticate', schemaVersion: 1, credential }));
     await authenticated;
 
+    if (kind === 'traders') {
+      const feature = 'traderManagementV1';
+      const accepted = messages(socket, 1);
+      socket.send(JSON.stringify({ type: 'connector.features', schemaVersion: 1, events: [feature] }));
+      await accepted;
+      const error = messages(socket, 1);
+      for (let sequence = 1; sequence <= 121; sequence++) {
+        socket.send(JSON.stringify({ type: 'connector.event', schemaVersion: 1, event: feature, sequence,
+          data: { status: 'enabled', version: 'v1', change: 'stock' } }));
+      }
+      await expect(error).resolves.toEqual([{ type: 'error', schemaVersion: 1, code: 'rate_limited' }]);
+      return;
+    }
     const responses = messages(socket, 121);
     for (let index = 0; index <= 120; index += 1) {
       socket.send(JSON.stringify({ type: 'connector.features', schemaVersion: 1, events: [] }));

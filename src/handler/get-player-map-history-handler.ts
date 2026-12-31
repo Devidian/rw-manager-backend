@@ -11,7 +11,7 @@ export async function getPlayerMapHistoryHandler(req: Request, res: Response) {
     const server = await prepareServerRoute(req);
     const user = (req as RequestWithUser).user;
     const steamId = user?.steamId;
-    if (!server || !steamId || !requestMapLayerAccess(user, server.id).manager) return res.status(403).json({ error: 'player map unavailable' });
+    if (!server || !steamId || !requestMapLayerAccess(user, server.id).history) return res.status(403).json({ error: 'player map unavailable' });
     const history = await getPlayerMapHistory(server, steamId);
     const response: GetPlayerMapHistoryResponse = {
       schemaVersion: 1,

@@ -7,6 +7,8 @@ Collect game and plugin data, project player privacy and publish live status ove
 
 ## Source and tests
 
+- [Shop availability](../../src/service/trader-availability-service.ts) follows authenticated connector lifecycle and version events. [Trader subscriptions](../../src/service/trader-live-service.ts) revalidate administrators on the server status socket. [Definition cache](../../src/service/game-definition-cache-service.ts) serves versioned pages only after a live check. [Connector tests](../../tests/game-connector-websocket-service.test.ts) cover document limits and disconnects.
+
 - [Map live publication](../../src/service/map-live-service.ts) reuses storage reads within one publish while evaluating each viewer independently. [Projection tests](../../tests/player-projection-service.test.ts) cover that boundary.
 - [Public Steam ID masking](../../src/utils/mask-public-steam-ids.ts) is a dependency-free transformation applied within player projection. [HTTP middleware](../../src/service/public-steam-id-service.ts) delegates to that projection.
 - [Game connector](../../src/service/game-connector-websocket-service.ts), [plugin cache](../../src/service/plugin-data-cache-service.ts), and [player projection](../../src/service/player-projection-service.ts) handle ingestion and projection. [Connector event subscriber](../../src/service/server-live-status-service.ts) handles Admin Utils player status and consent revocations.
@@ -25,4 +27,4 @@ Collect game and plugin data, project player privacy and publish live status ove
 - `rw-plugin-oz-gps/markers` — consumes native plugin HTTP data when exposed by the game server. [Route list](../../src/service/plugin-data-cache-service.ts)
 - `rw-plugin-oz-land-claim/leases-exports` — consumes native plugin HTTP data when exposed by the game server. [Route list](../../src/service/plugin-data-cache-service.ts)
 - `rw-plugin-oz-marketplace/trading` — consumes native plugin HTTP data when exposed by the game server. [Route list](../../src/service/plugin-data-cache-service.ts)
-- `rw-plugin-oz-shop/traders` — consumes native plugin HTTP data when exposed by the game server. [Route list](../../src/service/plugin-data-cache-service.ts)
+- `rw-plugin-oz-shop/traders` — consumes native plugin HTTP data and the optional `traderManagementV1` connector feature. [Route list](../../src/service/plugin-data-cache-service.ts) and [Shop dispatch](../../src/service/trader-management-service.ts)

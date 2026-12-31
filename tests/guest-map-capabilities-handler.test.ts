@@ -54,3 +54,15 @@ test.each([
     authState.uid = undefined;
   }
 });
+
+test('current server administrators see general overlays without inheriting player permissions', async () => {
+  const { mapLayerAccess } = await import('../src/service/map-layer-access.js');
+  const adminUid = '76561198000000001';
+  const entry = { serverId: 'a', refreshedAtMs: 1, expiresAtMs: 2, plugins: [], data: {
+    'ozadminutils.info': { schemaVersion: 1, adminUid, admins: [], mapUrl: 'https://maps.example/a' },
+  } };
+  expect(mapLayerAccess(entry, adminUid)).toEqual({ manager: true, players: false, history: false });
+  expect(mapLayerAccess(entry, undefined).manager).toBe(false);
+  expect(mapLayerAccess(entry, '76561198000000002').manager).toBe(false);
+  expect(mapLayerAccess(undefined, adminUid).manager).toBe(false);
+});

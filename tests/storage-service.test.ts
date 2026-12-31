@@ -1,6 +1,8 @@
 import { jest } from '@jest/globals';
 
 interface StoredServer {
+  knownPlayers?: { uid: string }[];
+  privacyPendingDeletes?: string[];
   id: string;
   label: string;
   queryUrl: string | Record<string, unknown>;
@@ -248,6 +250,18 @@ describe('storage-service', () => {
     ]);
     await expect(storageService.listServers({ userId: 'user-1', userSteamId: 'steam-admin' })).resolves.toHaveLength(5);
     jest.useRealTimers();
+  });
+
+  test('navigation only recognizes the matching UID outside pending deletions', async () => {
+    const knownPlayers = [{ uid: 'current' }];
+    state.servers = [
+      createServerRecord({ id: 'known', knownPlayers }),
+      createServerRecord({ id: 'pending', knownPlayers, privacyPendingDeletes: ['current'] }),
+    ];
+    const result = await storageService.listServers({ userSteamId: 'current' });
+    expect(result.map(s => s.dashboardVisible)).toEqual([true, undefined]);
+    expect(result[0]).not.toHaveProperty('knownPlayers');
+    expect((await storageService.listServers({ userSteamId: 'other' }))[0].dashboardVisible).toBeUndefined();
   });
 
   test('listServers excludes legacy records with an invalid queryUrl', async () => {

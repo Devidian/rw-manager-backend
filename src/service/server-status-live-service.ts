@@ -1,4 +1,5 @@
 import { attachEventsLiveSubscriptions } from './events-live-service.js';
+import { attachTraderSubscriptions } from './trader-live-service.js';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import type { ServerLiveStatusResponse } from '../dto/server-live-status-response.js';
@@ -45,6 +46,7 @@ export function attachServerStatusLiveService(server: HttpServer): ServerStatusL
   const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   const subscribers = new Map<WebSocket, SubscriberState>();
   const eventSubscriptions = attachEventsLiveSubscriptions(webSocketServer);
+  const traderSubscriptions = attachTraderSubscriptions(webSocketServer);
   const unregisterEndpoint = registerWebSocketEndpoint(server, LIVE_PATH, webSocketServer);
   const stopHeartbeat = startWebSocketHeartbeat(webSocketServer);
 
@@ -66,6 +68,11 @@ export function attachServerStatusLiveService(server: HttpServer): ServerStatusL
         if (subscribed && candidate && typeof candidate === 'object' &&
             ['events.subscribe', 'events.unsubscribe', 'events.watch'].includes(String((candidate as Record<string, unknown>).type))) {
           eventSubscriptions.handle(socket, candidate as Record<string, unknown>, statusToken);
+          return;
+        }
+        if (subscribed && candidate && typeof candidate === 'object' &&
+            ['traders.subscribe', 'traders.unsubscribe'].includes(String((candidate as Record<string, unknown>).type))) {
+          traderSubscriptions.handle(socket, candidate as Record<string, unknown>, statusToken);
           return;
         }
         const message = parseServerStatusSubscribeMessage(data, subscribed);
@@ -155,6 +162,7 @@ export function attachServerStatusLiveService(server: HttpServer): ServerStatusL
       unregisterEndpoint();
       stopHeartbeat();
       eventSubscriptions.close();
+      traderSubscriptions.close();
       unsubscribeUpdates();
       for (const socket of subscribers.keys()) socket.close(1001, 'server_shutdown');
       subscribers.clear();

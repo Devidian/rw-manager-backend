@@ -1,4 +1,5 @@
 import { bossCapabilityHandler, bossRequestHandler, gameDefinitionsHandler } from '../handler/boss-configuration-handler.js';
+import { traderCapabilityHandler, traderRequestHandler } from '../handler/trader-management-handler.js';
 import { RequestHandler, Router } from 'express';
 import { hasActiveGameConnectorFeature } from '../service/game-connector-websocket-service.js';
 import { mayViewEvents } from '../service/events-live-service.js';
@@ -72,6 +73,8 @@ storageRouter.get('/server/:id/events-capability', requireAuth, async (req, res)
 });
 storageRouter.get('/server/:id/bosses/capability', requireAuth, bossCapabilityHandler);
 storageRouter.post('/server/:id/bosses/request', requireAuth, bossRequestHandler);
+storageRouter.get('/server/:id/traders/capability', requireAuth, traderCapabilityHandler);
+storageRouter.post('/server/:id/traders/request', requireAuth, traderRequestHandler);
 storageRouter.get('/server/:id/definitions/:category', requireAuth, gameDefinitionsHandler);
 storageRouter.get('/server/:id/live', requireAuth, getServerLiveStatusHandler);
 storageRouter.get('/server/:id/statistics', getServerStatisticsHandler);

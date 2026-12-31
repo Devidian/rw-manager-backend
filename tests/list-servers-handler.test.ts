@@ -68,3 +68,12 @@ test('guest catalog omits exported players and keeps transient labels', async ()
     expect.objectContaining({ id: 'discovered', masterOnlyPlayerNames: ['public label'], canApprove: false }),
   ] });
 });
+
+test('only verified navigation can fall back to known membership during an export gap', async () => {
+  listServers.mockResolvedValue([{ id: 'stored', dashboardVisible: true }]);
+  managerAccess.mockResolvedValue({ serverIds: [] });
+  expect((await read({}, user)).servers[0].dashboardVisible).toBe(true);
+  expect((await read()).servers[0].dashboardVisible).toBe(false);
+  getCachedPluginData.mockReturnValue({ plugins: [], data: { 'ozadminutils.playerlist': { consentVersion: 1, players: [] } } });
+  expect((await read({}, user)).servers[0].dashboardVisible).toBe(false);
+});

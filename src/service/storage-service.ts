@@ -189,7 +189,13 @@ export async function listServers(context: StorageRequestContext): Promise<Serve
   const stored = servers.flatMap((server): ServerDto[] => {
     if (!canListServer(server, context)) return [];
     const queryUrl = normalizedQueryUrl(server.queryUrl);
-    return queryUrl ? [mapServerToDto({ ...server, queryUrl })] : [];
+    if (!queryUrl) return [];
+    const dto = mapServerToDto({ ...server, queryUrl });
+    // This hint is for the verified viewer's navigation only. It never grants access.
+    const uid = context.userSteamId;
+    if (uid && !server.privacyPendingDeletes?.includes(uid) && server.knownPlayers?.some(player => player.uid === uid))
+      dto.dashboardVisible = true;
+    return [dto];
   });
   return [...stored, ...cachedMasterServers(servers)];
 }
