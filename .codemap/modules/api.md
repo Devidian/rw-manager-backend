@@ -15,6 +15,7 @@ Own REST endpoints, authentication, server configuration and MongoDB-backed stor
 - Sampling consults the [plugin inventory](../../src/service/plugin-data-cache-service.ts) and uses a caller deadline covering queued and active requests. [Native request tests](../../tests/native-plugin-request-service.test.ts) cover queue expiry.
 
 - [API router](../../src/router/api-router.ts), [storage router](../../src/router/storage-router.ts), [handlers](../../src/handler/) and [DTOs](../../src/dto/) define the public surface.
+- The [authenticated offer visibility handler](../../src/handler/update-offer-file-visibility-handler.ts) stores `showSystemOfferFiles` via `PATCH /api/auth/self/offer-files`. The [user mapper](../../src/mapper/user-mapper.ts) includes it only in private profiles and defaults missing values to false. [Tests](../../tests/update-offer-file-visibility-handler.test.ts) cover authentication, validation and failed writes.
 - [MongoDB adapter](../../src/db/mongodb.ts) and [manager store](../../src/db/manager-store.ts) own backend storage; [configuration](../../src/utils/app-config.ts) selects runtime settings.
 - [Global player statistics store](../../src/db/global-player-statistics-store.ts) persists anonymous timestamp/count samples in a separate collection. The [statistics response](../../src/dto/global-statistics-response.ts) retains participating-server buckets and adds global hourly aggregates.
 - [Tests](../../tests/) cover request handlers and storage. See [live](live.md) and [maps](maps.md) for specialized flows.

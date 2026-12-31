@@ -22,6 +22,7 @@ export function mapPublicUserToDto(user: PublicUser): PublicUserDto {
 export function mapPrivateUserToDto(user: PrivateUser): PrivateUserDto {
   return {
     ...mapPublicUserToDto(user),
+    showSystemOfferFiles: user.showSystemOfferFiles === true,
     email: user.email as PrivateUserDto['email'],
   };
 }

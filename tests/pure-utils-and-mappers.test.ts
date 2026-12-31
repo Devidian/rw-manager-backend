@@ -71,6 +71,7 @@ describe('pure utils and mappers', () => {
 
     expect(mapPrivateUserToDto(user)).toEqual({
       id: 'user-1',
+      showSystemOfferFiles: false,
       username: 'alice',
       email: 'alice@example.com',
       state: 'verified',
@@ -81,6 +82,9 @@ describe('pure utils and mappers', () => {
       lastSeenAt: undefined,
       createdAt: '2024-05-06T07:08:09.000Z',
     });
+    const optedIn = { ...user, showSystemOfferFiles: true };
+    expect(mapPrivateUserToDto(optedIn).showSystemOfferFiles).toBe(true);
+    expect(mapPublicUserToDto(optedIn)).not.toHaveProperty('showSystemOfferFiles');
   });
 
   test('mapServerToDto converts a server config into a server dto', () => {

@@ -18,6 +18,7 @@ export interface PublicUser {
 
 // private user interface (own profile, the user himself)
 export interface PrivateUser extends PublicUser {
+  showSystemOfferFiles?: boolean;
   email: string & Format<'email'>;
   /** Set only after a successful Steam OpenID verification. */
   steamVerifiedAt?: Date;

@@ -1,5 +1,7 @@
 # PLANS.md
 
+- [x] Persist system offer visibility in the private account profile for [online trader management](docs/active/online-traders.md).
+
 - [x] Separate dashboard navigation during export gaps from authorization and check server-specific admin metadata for general map overlays.
 
 - [x] Authorize and validate batched ingredient price lookups for the trader editor.

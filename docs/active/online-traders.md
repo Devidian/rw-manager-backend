@@ -5,9 +5,16 @@ The backend exposes authorized Shop operations on existing GameConnector and ser
 - [x] Validate protocol negotiation, disable, disconnect and server-scoped access locally.
 - [x] Isolate static game data by server, version, language and request dimensions.
 - [x] Test malformed requests, uncertain outcomes and authorization loss.
+- [x] Store system offer visibility in the private account profile. Test legacy defaults, isolation, strict boolean validation and failure responses.
 - [ ] Verify the Manager and Shop workflow on Development with representative data.
 
 An uncertain mutation requires state reconciliation before any further action. Cached data must never bypass authorization or availability. Disable online management before reverting the backend. The backend requires no database migration.
+
+## Account preference
+
+The user accepted the system file visibility preference on 2026-12-31 with frontend 1.21.0-rc.1 and backend 0.19.0-rc.1.
+
+The Manager frontend reads `showSystemOfferFiles` on login and session validation. The authenticated endpoint `PATCH /api/auth/self/offer-files` writes only that field for the current account. MongoDB applies user patches atomically so concurrent session validation retains the preference. The field is optional in storage and defaults to false. Roll back the frontend first. Existing records need no migration.
 
 ## Local measurements
 

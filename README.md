@@ -62,6 +62,12 @@ When connected Admin Utils reports `playerConsentRevoked` with the player's UID 
 The backend does not require a Rising World installation to start. Missing
 plugin-route cache data disables only the corresponding optional data features.
 
+Authenticated users can save offer file visibility across servers with
+`PATCH /api/auth/self/offer-files` and the JSON body `{"showSystemOfferFiles":true}`.
+The endpoint accepts only this boolean and returns the private profile.
+Login and session validation return `false` for existing profiles without the field.
+MongoDB stores the preference alongside the account.
+
 Authenticated users can save their public Global Intercom subscriptions with
 `PATCH /api/auth/self/intercom-channels` and a JSON body such as
 `{"channels":["global","web","trade"]}`. Names are normalized to lowercase,

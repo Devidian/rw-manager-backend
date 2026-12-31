@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Persist system offer file visibility in the authenticated Manager profile and update MongoDB user fields atomically.
+
 - Keep known servers visible to verified players during export gaps. Permit current server admins to view general map overlays while retaining separate checks for player positions and personal history.
 
 - Validate server-scoped ingredient price reads for the visual trader editor.

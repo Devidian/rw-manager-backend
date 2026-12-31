@@ -77,6 +77,7 @@ export function toPrivateUser(user: JsonDbUser): PrivateUser {
     role: user.role,
     steamId: user.steamId,
     steamVerifiedAt: user.steamVerifiedAt,
+    showSystemOfferFiles: user.showSystemOfferFiles === true,
     pinnedServers: Array.isArray(user.pinnedServers) ? user.pinnedServers : [],
     intercomChannels: Array.isArray(user.intercomChannels) ? user.intercomChannels : ['global', 'web'],
     createdAt: user.createdAt,
@@ -460,13 +461,22 @@ export async function setUserSteamId(id: string, steamId: string): Promise<Priva
 
 export async function updateUser(
   id: string,
-  patch: Partial<Pick<JsonDbUser, 'username' | 'state' | 'role' | 'pinnedServers' | 'intercomChannels' | 'lastSeenAt' | 'apiTokenHash' | 'apiTokenSalt' | 'apiTokenCreatedAt' | 'steamVerifiedAt' | 'managerServerIds'>>,
+  patch: Partial<Pick<JsonDbUser, 'username' | 'state' | 'role' | 'pinnedServers' | 'intercomChannels' | 'showSystemOfferFiles' | 'lastSeenAt' | 'apiTokenHash' | 'apiTokenSalt' | 'apiTokenCreatedAt' | 'steamVerifiedAt' | 'managerServerIds'>>,
 ): Promise<JsonDbUser | null> {
+  const changes = Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  );
+  const mongo = getMongoCollections();
+  if (mongo) {
+    // Login and session validation update lastSeenAt concurrently with profile edits.
+    const updated = await mongo.users.findOneAndUpdate(
+      { id }, { $set: changes }, { returnDocument: 'after', projection: { _id: 0 } },
+    );
+    return updated ? stripMongoId(updated) as JsonDbUser : null;
+  }
   const user = await findUserById(id);
   if (!user) return null;
-  Object.assign(user, Object.fromEntries(
-    Object.entries(patch).filter(([, value]) => value !== undefined),
-  ));
+  Object.assign(user, changes);
   await saveUser(user);
   return user;
 }

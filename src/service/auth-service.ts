@@ -209,9 +209,9 @@ export async function renameSelf(
     throw new Error('USERNAME_EXISTS');
   }
 
-  user.username = nextName;
-  await updateUser(user.id, { username: nextName });
-  return { user: mapPrivateUserToDto(toPrivateUser(user)) };
+  const updated = await updateUser(user.id, { username: nextName });
+  if (!updated) throw new Error('USER_NOT_FOUND');
+  return { user: mapPrivateUserToDto(toPrivateUser(updated)) };
 }
 
 export async function deleteSelf(userId: string): Promise<void> {

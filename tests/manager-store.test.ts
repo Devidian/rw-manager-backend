@@ -22,6 +22,7 @@ type UserRecord = {
   role: 'guest' | 'user' | 'admin';
   steamId?: string;
   pinnedServers?: string[];
+  showSystemOfferFiles?: boolean;
   passwordHash: string;
   salt: string;
   createdAt: Date;
@@ -99,6 +100,29 @@ describe('manager-store', () => {
     randomBytesMock.mockReset().mockReturnValue(Buffer.from('salt'));
     scryptSyncMock.mockReset().mockReturnValue(Buffer.from('hash'));
     timingSafeEqualMock.mockReset().mockReturnValue(true);
+  });
+
+  test('keeps offer visibility scoped to the current account and defaults legacy profiles to false', async () => {
+    state.users = [user(), user({ id: 'other' })];
+    await store.updateUser('user-1', { showSystemOfferFiles: true });
+    const [first, second] = await store.listUsers();
+    expect(store.toPrivateUser(first).showSystemOfferFiles).toBe(true);
+    expect(store.toPrivateUser(second).showSystemOfferFiles).toBe(false);
+    expect(store.toPublicUser(first)).not.toHaveProperty('showSystemOfferFiles');
+    await store.updateUser('user-1', { showSystemOfferFiles: false });
+    expect((await store.findUserById('user-1'))?.showSystemOfferFiles).toBe(false);
+  });
+
+  test('patches Mongo user fields atomically without replacing a concurrently updated profile', async () => {
+    const findOneAndUpdate = jest.fn(async () => ({ ...user({ showSystemOfferFiles: true }), _id: 'mongo-id' }));
+    getMongoCollectionsMock.mockReturnValue({ users: { findOneAndUpdate } });
+    const updated = await store.updateUser('user-1', { showSystemOfferFiles: true, username: undefined });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { id: 'user-1' }, { $set: { showSystemOfferFiles: true } },
+      { returnDocument: 'after', projection: { _id: 0 } },
+    );
+    expect(updated).toMatchObject({ showSystemOfferFiles: true, username: 'alice' });
+    expect(updated).not.toHaveProperty('_id');
   });
 
   test('deletes a Manager account without deleting its servers', async () => {
