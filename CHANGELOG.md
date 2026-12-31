@@ -85,6 +85,13 @@
 * keep proxied map WebSockets alive with ping/pong health checks
 * persist and publish offline status after failed scheduled query attempts
 
+## [0.19.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.18.0...rw-manager-backend-v0.19.0) (2026-12-31)
+
+
+### Added
+
+* **traders:** save system offer visibility in the signed-in profile ([d570385](https://github.com/Devidian/rw-manager-backend/commit/d570385c09699bf9fa62c981d6ca831c8d9123c7))
+
 ## [0.18.0](https://github.com/Devidian/rw-manager-backend/compare/rw-manager-backend-v0.17.0...rw-manager-backend-v0.18.0) (2026-12-31)
 
 
